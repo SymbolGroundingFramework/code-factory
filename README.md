@@ -1,12 +1,38 @@
 # Code Factory
 
-A local, specification-driven software factory. It reads a folder of INTENT
-documents, reconstructs requirements, produces NAS/AKM and a technical design,
-plans dependency-ordered tranches, generates tests and code, runs real tests and
-a workflow, repairs failures within bounds, and reports what was actually
-verified.
+A local, specification-driven software factory: an engineering system that turns
+project ideas, research material and existing code into complete, independently
+verified applications.
 
 This repository is the factory itself, not a generated application.
+
+## Why this exists
+
+A coding harness can complete individual programming tasks and still fail to deliver a system. Requirements get forgotten or reinterpreted, architectural decisions have to be explained again, investigations drift from their objective, and tests pass without establishing that the intended software was built. The operator ends up supplying the architectural memory, the requirements tracking, the coordination and the quality control.
+
+The factory takes responsibility for that larger part of the engineering process. Its central idea is **continuity across the lifecycle**: explicit, maintained relationships between the original intent, the approved requirements, the architecture, the implementation and the verification evidence — so that when something changes or fails, the system can determine which work is affected.
+
+None of the individual techniques is new. Requirements management, architecture modelling, incremental construction, traceability and independent testing are decades old. What is being attempted is a practical way to make them work together inside an LLM-driven process, without a human continually restoring context, enforcing decisions, or noticing that the project has drifted.
+
+## How it works
+
+| Stage | What it establishes |
+|---|---|
+| **Intent corpus** | It begins before a specification exists: a folder of transcripts, essays, papers, diagrams, existing code and failed attempts. Inventoried with provenance, candidate requirements extracted, contradictions surfaced — and a distinction preserved between historical proposals, current requirements and adopted decisions. |
+| **NAS** | The *Normative Architecture Specification*: the obligations the software must satisfy — requirements, interfaces, data contracts, invariants, security boundaries, permitted effects, failure and recovery behaviour, acceptance conditions. Contracts carry three separate states: **specified**, **ratified**, **verified**. |
+| **AKM** | The *Architecture Knowledge Model*: how requirements relate to capabilities, mechanisms, components, interfaces, code, tests and evidence — many-to-many, with the decisions, assumptions, alternatives and provenance behind them. It preserves uncertainty: an inferred relationship is not a verified one. |
+| **Tranches** | Bounded increments with explicit dependencies, scope and acceptance conditions, beginning with a **walking skeleton**. Each must extend the accumulated application rather than merely pass locally. |
+| **Independent acceptance** | The gate is an acceptance suite authored outside the workspace, so a build cannot make a failure disappear by weakening the requirement or editing the test. |
+
+Two constraints make that possible: deterministic mechanisms and durable state — workspace authorisation, command limits, model budgets, recorded decisions — rather than depending on the model to remember an instruction from earlier in the conversation.
+
+## How it will be judged
+
+By complete, unfamiliar applications with independently defined requirements and protected acceptance conditions — including ambiguous source material, changing requirements, interrupted execution and integration failures — compared against capable coding-agent workflows.
+
+The measure that matters most is **how much human supervision is still required**. If the operator still has to restore context, repeat decisions, repair plans and catch unproductive investigations, the problem has not been solved.
+
+The construction strategy is `DSH → software factory → 3x5OS`: the factory is being built with a coding harness, and once it can construct substantial applications reliably it will be used to resume building the AI operating system it was motivated by.
 
 ## Status
 
