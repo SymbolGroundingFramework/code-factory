@@ -102,6 +102,10 @@ SUMMARY.md                   concise owner-facing result
 progress.jsonl               milestone progress
 ```
 
+## What a run costs
+
+The committed `benchmark/sf20/results.csv` covers eight of the twenty-four `sf20` cases: **97 model calls, $0.14 in total, $0.017 per case** at the default model. Six of the eight builds completed; seven of the eight passed their independent acceptance suite. Cost is the provider's reported cumulative spend, which `--max-cost-usd` gates between calls — a single call can overshoot before the next is blocked.
+
 ## How to judge a run
 
 Do not trust a green generated test suite by itself. The reliable gate is an
@@ -182,3 +186,11 @@ remote.
   default model has reasoning disabled.
 - Generated tests fail but the app behaves correctly: inspect
   `08_report.md`; run independent acceptance before changing the app.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
+
+The generated applications belong to whoever asked for them. This repository is
+the factory, not a generated application, and nothing it produces carries this
+licence by accident.
