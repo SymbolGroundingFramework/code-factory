@@ -1,0 +1,75 @@
+﻿{
+    "frozen_utc":  "2026-12-06T00:51:49Z",
+    "files":  [
+                  {
+                      "path":  "code_factory/cli.py",
+                      "sha256":  "588001f5f6ab1f709ef13a27cd0f146be35e715f663e684fe0a5272c46a5b2f5",
+                      "bytes":  4082
+                  },
+                  {
+                      "path":  "code_factory/corpus.py",
+                      "sha256":  "f20f1f57354b51e483cc5c0cf521748557ea2b7158a46517cc92c0be6225d42c",
+                      "bytes":  14218
+                  },
+                  {
+                      "path":  "code_factory/inventory.py",
+                      "sha256":  "2cf4438ee4adbe780a1c4ec988fffa421d0a9e662f963df496d3fde1f1283427",
+                      "bytes":  3772
+                  },
+                  {
+                      "path":  "code_factory/llm.py",
+                      "sha256":  "d9a02a442635939030cdbb8ea193024ff0b9b8b95989f75a887ab84f9809a4cb",
+                      "bytes":  6475
+                  },
+                  {
+                      "path":  "code_factory/pipeline.py",
+                      "sha256":  "b892d0c9f21baa7abb9e36ac3748a91540f1e25799889f99039822225fcb2b60",
+                      "bytes":  37176
+                  },
+                  {
+                      "path":  "code_factory/prompts.py",
+                      "sha256":  "20726c17a4703068f7843f603aca11e1982b498d6ef1bcc863212ebc4b376cfc",
+                      "bytes":  13278
+                  },
+                  {
+                      "path":  "code_factory/__init__.py",
+                      "sha256":  "a82a6a028a5b4a0eb3367f4b08352a244be8e662f0e65924f5ebfedbf748eb0d",
+                      "bytes":  93
+                  },
+                  {
+                      "path":  "code_factory/__main__.py",
+                      "sha256":  "363e4b6dc3de50b5028969284bb7ff91987ac81dd101d5c4bb9f5bf4c92c7d8e",
+                      "bytes":  94
+                  },
+                  {
+                      "path":  "docs/akm_template.md",
+                      "sha256":  "0217bfcf245323ea260fef626d55a0d699cdd939f7ae87947141da8d4ba50fa2",
+                      "bytes":  7060
+                  },
+                  {
+                      "path":  "docs/nas_akm_integration_guide.md",
+                      "sha256":  "b4e0931d492c8340956c7e5c54a2d91c29732badb57a556adec4de984fb40cf7",
+                      "bytes":  6914
+                  },
+                  {
+                      "path":  "docs/nas_template.md",
+                      "sha256":  "5c7f92c0198e3efcdff1f744b73bdd71195d59ea0e13f24ca307c0f35bfb0975",
+                      "bytes":  6129
+                  },
+                  {
+                      "path":  "docs/README.md",
+                      "sha256":  "1ec50b92ff72de29a33c3d232ba1d1ee394323e266a0859dc3b2ff82cccb260a",
+                      "bytes":  7006
+                  },
+                  {
+                      "path":  "docs/software_factory_build_spec.md",
+                      "sha256":  "c7d9f33b41c2cb6bc8855ac9bb993dbd47013f93fff966c10ff142037da0ad8b",
+                      "bytes":  43212
+                  },
+                  {
+                      "path":  "docs/software_factory_philosophy.md",
+                      "sha256":  "0bc1f7080ab442bfe18fcaac0b8089ec4b6f355d1d7c1946fc96a6e8b3d05669",
+                      "bytes":  22831
+                  }
+              ]
+}

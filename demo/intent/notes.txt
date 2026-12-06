@@ -1,0 +1,10 @@
+Workshop notes
+
+Decision: use a single local Python process, no services.
+
+Assumption: a word is a sequence of letters, digits and internal apostrophes.
+
+Open question: should common stopwords be excluded? Not for v0.1; count every
+word.
+
+Idea not adopted: also emit a bar chart in the terminal.

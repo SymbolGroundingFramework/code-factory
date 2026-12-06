@@ -1,0 +1,9 @@
+﻿case,build_status,acceptance_passed,acceptance_total,conformance_pct,repairs,calls,cost_usd,classification
+A1_hello,complete,3,3,100,3,12,0.015710,clean
+A2_md_html,complete,3,3,100,0,15,0.023771,clean
+A3_md_pdf,complete,2,2,100,0,13,0.013660,clean_after_test_fix
+A4_pdf_docx,complete,2,2,100,1,14,0.026407,clean_after_orchestration_fix
+A5_csv_clean,complete,3,3,100,0,12,0.016285,clean_after_inline_schema_extraction
+B1_folder_inventory,failed,2,2,100,1,9,0.010539,test_defects
+B2_expense_tracker,complete,2,2,100,0,14,0.018944,clean
+B3_task_api,failed,1,2,50,0,8,0.010298,implementation_routing_defect
