@@ -1,12 +1,43 @@
 # Code Factory
 
-A local, specification-driven software factory. It reads a folder of INTENT
-documents, reconstructs requirements, produces NAS/AKM and a technical design,
-plans dependency-ordered tranches, generates tests and code, runs real tests and
-a workflow, repairs failures within bounds, and reports what was actually
-verified.
+A local, specification-driven software factory: an engineering system that turns
+project ideas, research material and existing code into complete, independently
+verified applications.
+
+It reads a folder of INTENT documents, reconstructs requirements, produces NAS/AKM
+and a technical design, plans dependency-ordered tranches, generates tests and
+code, runs real tests and a workflow, repairs failures within bounds, and reports
+what was actually verified.
 
 This repository is the factory itself, not a generated application.
+
+## Why this exists
+
+A coding harness can complete individual programming tasks and still fail to deliver a system. Requirements get forgotten or reinterpreted, architectural decisions have to be explained again, investigations drift from their objective, and tests pass without establishing that the intended software was built. The operator ends up supplying the architectural memory, the requirements tracking, the coordination and the quality control.
+
+The factory takes responsibility for that larger part of the engineering process. Its central idea is **continuity across the lifecycle**: explicit, maintained relationships between the original intent, the approved requirements, the architecture, the implementation and the verification evidence — so that when something changes or fails, the system can determine which work is affected.
+
+None of the individual techniques is new. Requirements management, architecture modelling, incremental construction, traceability and independent testing are decades old. What is being attempted is a practical way to make them work together inside an LLM-driven process, without a human continually restoring context, enforcing decisions, or noticing that the project has drifted.
+
+## How it works
+
+| Stage | What it establishes |
+|---|---|
+| **Intent corpus** | It begins before a specification exists: a folder of transcripts, essays, papers, diagrams, existing code and failed attempts. Inventoried with provenance, candidate requirements extracted, contradictions surfaced — and a distinction preserved between historical proposals, current requirements and adopted decisions. |
+| **NAS** | The *Normative Architecture Specification*: the obligations the software must satisfy — requirements, interfaces, data contracts, invariants, security boundaries, permitted effects, failure and recovery behaviour, acceptance conditions. Contracts carry three separate states: **specified**, **ratified**, **verified**. |
+| **AKM** | The *Architecture Knowledge Model*: how requirements relate to capabilities, mechanisms, components, interfaces, code, tests and evidence — many-to-many, with the decisions, assumptions, alternatives and provenance behind them. It preserves uncertainty: an inferred relationship is not a verified one. |
+| **Tranches** | Bounded increments with explicit dependencies, scope and acceptance conditions, beginning with a **walking skeleton**. Each must extend the accumulated application rather than merely pass locally. |
+| **Independent acceptance** | The gate is an acceptance suite authored outside the workspace, so a build cannot make a failure disappear by weakening the requirement or editing the test. |
+
+Two constraints make that possible: deterministic mechanisms and durable state — workspace authorisation, command limits, model budgets, recorded decisions — rather than depending on the model to remember an instruction from earlier in the conversation.
+
+## How it will be judged
+
+By complete, unfamiliar applications with independently defined requirements and protected acceptance conditions — including ambiguous source material, changing requirements, interrupted execution and integration failures — compared against capable coding-agent workflows.
+
+The measure that matters most is **how much human supervision is still required**. If the operator still has to restore context, repeat decisions, repair plans and catch unproductive investigations, the problem has not been solved.
+
+The construction strategy is `DSH → software factory → 3x5OS`: the factory is being built with a coding harness, and once it can construct substantial applications reliably it will be used to resume building the AI operating system it was motivated by.
 
 ## Status
 
@@ -102,6 +133,10 @@ SUMMARY.md                   concise owner-facing result
 progress.jsonl               milestone progress
 ```
 
+## What a run costs
+
+The committed `benchmark/sf20/results.csv` covers eight of the twenty-four `sf20` cases: **97 model calls, $0.14 in total, $0.017 per case** at the default model. Six of the eight builds completed; seven of the eight passed their independent acceptance suite. Cost is the provider's reported cumulative spend, which `--max-cost-usd` gates between calls — a single call can overshoot before the next is blocked.
+
 ## How to judge a run
 
 Do not trust a green generated test suite by itself. The reliable gate is an
@@ -131,7 +166,9 @@ benchmark/        benchmark definitions, specs and independent acceptance
 demo/intent/      small example intent corpus
 ```
 
-Benchmark outputs are intentionally not committed.
+Per-case outputs (`out*/`) are disposable and are not committed. The aggregate
+results — `benchmark/*.csv`, `benchmark/mq04_results.md` and each suite's
+`results.md` — are committed, because they are the evidence.
 
 ## Benchmarks
 
@@ -141,6 +178,9 @@ Benchmark outputs are intentionally not committed.
 - `benchmark/sf_adv24_benchmark.md` — exact contracts, architecture, recovery
 - `benchmark/sequence_planning_benchmark.md` — branching, revision, resume
 - `benchmark/sf_lh20_benchmark.md` — gated long-horizon backlog
+- `benchmark/brownfield/` — three-release experiment on an existing application
+- `benchmark/hierarchy/` — four-component integration experiment
+- `benchmark/acceptance_policy.md` — how acceptance is authored and protected
 
 Each case keeps `intent/` and `acceptance/`; generated `out*/` is disposable.
 
@@ -216,3 +256,11 @@ remote.
   default model has reasoning disabled.
 - Generated tests fail but the app behaves correctly: inspect
   `08_report.md`; run independent acceptance before changing the app.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
+
+The generated applications belong to whoever asked for them. This repository is
+the factory, not a generated application, and nothing it produces carries this
+licence by accident.

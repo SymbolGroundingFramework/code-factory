@@ -228,6 +228,54 @@ def _gap_valid(obj: dict) -> None:
                             "severity"], "gap_analysis gap")
 
 
+def _failing_tests(output: str) -> list[str]:
+    """Test ids that pytest reported as failed or errored.
+
+    Used to tell a repair that made progress from one that merely changed the
+    code: identical failing sets mean the same defect is still there, however
+    much the diff moved.
+    """
+    ids: set[str] = set()
+    for match in re.finditer(r"^(?:FAILED|ERROR)\s+([^\s:]+(?:::[^\s]+)?)",
+                             output, re.MULTILINE):
+        ids.add(match.group(1).strip())
+    return sorted(ids)
+
+
+def public_symbols(sources: dict[str, str]) -> list[dict]:
+    """Public module-level functions declared in generated source.
+
+    The shape of a design is modules and functions; this makes that shape
+    visible so coverage can be measured against it rather than inferred from
+    whatever the tests happen to import.
+    """
+    found: list[dict] = []
+    for path, text in sources.items():
+        if not path.endswith(".py"):
+            continue
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            continue
+        module = path[:-3].replace("/", ".")
+        for node in tree.body:
+            if (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    and not node.name.startswith("_")):
+                found.append({"module": module, "name": node.name,
+                              "args": [a.arg for a in node.args.args]})
+    return sorted(found, key=lambda item: (item["module"], item["name"]))
+
+
+def untested_symbols(symbols: list[dict], test_source: str) -> list[str]:
+    """Public symbols whose name never appears anywhere in the tests.
+
+    Coarse on purpose: a name can appear without being exercised. It catches
+    the opposite and worse case — a whole function the tests never mention.
+    """
+    return [f"{item['module']}.{item['name']}" for item in symbols
+            if item["name"] not in test_source]
+
+
 def _strip_code_fence(text: str) -> str:
     """Remove a surrounding markdown fence from model-produced file content.
 
@@ -1041,6 +1089,32 @@ class Factory:
                 digest.update(path.read_bytes())
         return digest.hexdigest()
 
+    def _snapshot_code(self) -> dict[str, str]:
+        """In-memory copy of the workspace source, for best-known-good rollback."""
+        snapshot: dict[str, str] = {}
+        for path in sorted(self.workspace.rglob("*")):
+            if not path.is_file() or "__pycache__" in path.parts:
+                continue
+            rel = path.relative_to(self.workspace).as_posix()
+            try:
+                snapshot[rel] = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+        return snapshot
+
+    def _restore_code(self, snapshot: dict[str, str]) -> None:
+        """Put the workspace back to a snapshot and remove files added since."""
+        for path in sorted(self.workspace.rglob("*"), reverse=True):
+            if not path.is_file() or "__pycache__" in path.parts:
+                continue
+            rel = path.relative_to(self.workspace).as_posix()
+            if rel not in snapshot:
+                path.unlink(missing_ok=True)
+        for rel, content in snapshot.items():
+            target = self.workspace / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+
     def _audit_test_scope(self, test_dir: Path, active_context_json: str) -> dict:
         """Record test-scope and contract-token observations conservatively."""
         try:
@@ -1071,19 +1145,33 @@ class Factory:
                 path_joins.append(name)
         combined = "\n".join(contents.values())
         missing = sorted(key for key in contract_keys if key not in combined)
+        sources: dict[str, str] = {}
+        for path in sorted(self.workspace.rglob("*.py")):
+            if "__pycache__" in path.parts:
+                continue
+            rel = path.relative_to(self.workspace).as_posix()
+            try:
+                sources[rel] = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+        symbols = public_symbols(sources)
+        untested = untested_symbols(symbols, combined)
         report = {
             "contract_keys": sorted(contract_keys),
             "contract_keys_missing_from_tests": missing,
             "private_helper_tests": private,
             "platform_path_assumptions": path_joins,
+            "public_symbols": symbols,
+            "symbols_not_mentioned_in_tests": untested,
             "note": ("Observations only. Private unit tests are allowed; token "
                      "presence does not prove behavioral coverage."),
         }
         _write(test_dir, "SCOPE_REPORT.json",
                json.dumps(report, indent=2, sort_keys=True))
-        if missing or private or path_joins:
+        if missing or private or path_joins or untested:
             self._progress(f"{test_dir.name}: scope audit "
                            f"{len(missing)} missing contract token(s), "
+                           f"{len(untested)} public symbol(s) not mentioned in tests, "
                            f"{len(private)} private-helper test(s), "
                            f"{len(path_joins)} path assumption(s)")
         return report
@@ -1192,22 +1280,45 @@ class Factory:
             result = self._run_tests()
         repairs = 0
         stagnated = False
+        no_progress = False
+        regressed = False
+        failing: list[str] = []
         if result.get("collection_error"):
             self._progress(f"{tid}: pytest collection failed; not repairing code")
         while (result["exit_code"] != 0 and not result.get("collection_error")
                and repairs < self.max_repairs):
             repairs += 1
             before = self._code_signature()
+            best_snapshot = self._snapshot_code()
             failure = (result["stdout"] + "\n" + result["stderr"])[-12000:]
+            previous_failing = _failing_tests(result["stdout"] + "\n" + result["stderr"])
             repaired = _ask(self.client, prompts.repair, tranche, technical_md,
                             failure, self._workspace_text(),
                             validator=_code_valid, stage=f"repair:{tid}:{repairs}")
             self._write_code(repaired["files"])
             result = self._run_tests()
+            failing = _failing_tests(result["stdout"] + "\n" + result["stderr"])
+            if result["exit_code"] != 0 and len(failing) > len(previous_failing):
+                # The repair made it worse. Restore the best-known-good state so a
+                # bad attempt cannot destroy code that was closer to passing.
+                self._restore_code(best_snapshot)
+                result = self._run_tests()
+                regressed = True
+                self._progress(
+                    f"{tid}: repair {repairs} increased failures "
+                    f"{len(previous_failing)} -> {len(failing)}; restored "
+                    "best-known-good and stopping repair loop")
+                break
             if result["exit_code"] != 0 and self._code_signature() == before:
                 stagnated = True
                 self._progress(f"{tid}: repair {repairs} produced no code change; "
                                "stopping repair loop")
+                break
+            if result["exit_code"] != 0 and previous_failing and failing == previous_failing:
+                no_progress = True
+                self._progress(
+                    f"{tid}: repair {repairs} changed code but the same "
+                    f"{len(failing)} test(s) still fail; stopping repair loop")
                 break
         test_ok = result["exit_code"] == 0
         workflow = self._run_workflow(technical)
@@ -1236,6 +1347,9 @@ class Factory:
             "status": status,
             "classification": classification,
             "stagnated": stagnated,
+            "no_progress": no_progress,
+            "regressed": regressed,
+            "failing_tests": failing,
             "repairs": repairs,
             "test_exit": result["exit_code"],
             "workflow_exit": workflow.get("exit_code"),

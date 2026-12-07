@@ -795,3 +795,49 @@ def test_code_validator_rejects_syntax_error_before_writing():
     with pytest.raises(FactoryError) as exc:
         _code_valid(payload)
     assert "app/mod.py" in str(exc.value)
+
+
+def test_failing_tests_extracts_ids_from_pytest_summary():
+    from code_factory.pipeline import _failing_tests
+    output = (
+        "FAILED tests/test_a.py::test_one - AssertionError: boom\n"
+        "FAILED tests/test_a.py::test_two\n"
+        "ERROR tests/test_b.py::test_three\n"
+        "3 failed, 10 passed in 0.42s\n")
+    assert _failing_tests(output) == [
+        "tests/test_a.py::test_one",
+        "tests/test_a.py::test_two",
+        "tests/test_b.py::test_three",
+    ]
+
+
+def test_failing_tests_is_empty_when_all_pass():
+    from code_factory.pipeline import _failing_tests
+    assert _failing_tests("12 passed in 0.10s\n") == []
+
+
+def test_public_symbols_lists_module_functions_and_skips_private():
+    from code_factory.pipeline import public_symbols
+    sources = {
+        "app/cli.py": (
+            "def main(argv):\n    return 0\n\n"
+            "def _helper():\n    return 1\n\n"
+            "class Thing:\n    def method(self):\n        return 2\n"),
+        "app/store.py": "def load(path):\n    return {}\n",
+    }
+    symbols = public_symbols(sources)
+    names = {(s["module"], s["name"]) for s in symbols}
+    assert ("app.cli", "main") in names
+    assert ("app.store", "load") in names
+    assert ("app.cli", "_helper") not in names
+    assert not any(s["name"] == "method" for s in symbols)
+    main = next(s for s in symbols if s["name"] == "main")
+    assert main["args"] == ["argv"]
+
+
+def test_untested_symbols_flags_functions_never_mentioned():
+    from code_factory.pipeline import public_symbols, untested_symbols
+    symbols = public_symbols({"app/store.py": "def load(p):\n    return 1\n\n"
+                                             "def save(p, data):\n    return 2\n"})
+    untested = untested_symbols(symbols, "def test_load():\n    assert True\n")
+    assert untested == ["app.store.save"]
