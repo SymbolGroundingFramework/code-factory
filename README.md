@@ -301,3 +301,7 @@ MIT — see [LICENSE](LICENSE).
 The generated applications belong to whoever asked for them. This repository is
 the factory, not a generated application, and nothing it produces carries this
 licence by accident.
+
+## The research behind it
+
+See docs/RESEARCH-SUMMARY.md.
