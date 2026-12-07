@@ -154,7 +154,7 @@ Factory tests:
 py -3.12 -m pytest -q tests
 ```
 
-Expected: 48 passing.
+Expected: 52 passing.
 
 ## Repository layout
 
