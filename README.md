@@ -305,3 +305,5 @@ licence by accident.
 ## The research behind it
 
 See docs/RESEARCH-SUMMARY.md.
+
+For depth, see [docs/WHITEPAPER.md](docs/WHITEPAPER.md).

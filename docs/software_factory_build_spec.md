@@ -1,5 +1,12 @@
 # General-Purpose Autonomous Software Factory — Functional and Build Specification
 
+> **Historical document.** This is a *proposal* dated 2026-12-05, written before
+> the released system existed. Its MUST/SHOULD statements describe design intent,
+> not shipped behaviour, and several of them were measured and rejected — see
+> `WHITEPAPER.md` §5.4 and `RELEASE-STATUS.md`. For what the system actually does,
+> read `README.md` and `WHITEPAPER.md`. Keep this file for the reasoning, not as a
+> build contract.
+
 **ID:** SF-BUILD-001  
 **Status:** PROPOSED, for owner review and DSH implementation planning  
 **Date:** 2026-12-05  
