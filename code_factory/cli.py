@@ -8,12 +8,14 @@ from pathlib import Path
 
 from code_factory import inventory
 from code_factory.llm import DEFAULT_MODEL, LLMError, OpenRouterClient
+from code_factory import __version__
 from code_factory.pipeline import Factory, FactoryError
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="code_factory")
-    parser.add_argument("--version", action="version", version="code_factory 0.1.0")
+    parser.add_argument("--version", action="version",
+                        version=f"code_factory {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("build", help="build software from an INTENT corpus")
     p.add_argument("--assignment", help="single folder with intent/, knowledge/, skills/")
