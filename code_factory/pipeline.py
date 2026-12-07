@@ -6,8 +6,12 @@ import hashlib
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
+import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 from code_factory import corpus as corpus_mod
@@ -38,7 +42,7 @@ ARTIFACTS = {
 ALLOWED_TEST_EXT = {".py", ".json", ".txt", ".md", ".csv", ".yaml", ".yml"}
 ALLOWED_CODE_EXT = {".py", ".json", ".toml", ".txt", ".md", ".cfg", ".ini",
                     ".csv", ".yaml", ".yml", ".pdf", ".html", ".htm", ".xml",
-                    ".sql"}
+                    ".sql", ".jpg", ".jpeg", ".png", ".webp"}
 
 
 class FactoryError(RuntimeError):
@@ -110,6 +114,62 @@ def _technical_valid(obj: dict) -> None:
         _safe_rel(item.get("path"), kind="code")
 
 
+# --- Contract-literal preservation -------------------------------------------
+# The synthesis stages summarise. Summarising silently drops the exact names a
+# downstream build must honour: module names, subcommands, flags, output file
+# names and the stable codes that tests assert on. These helpers pull those
+# literals out of the intent corpus and force them into the technical spec.
+
+_BACKTICK_RE = re.compile(r"`([^`\n]{2,60})`")
+_FLAG_RE = re.compile(r"(?<![\w-])(--[a-z][a-z0-9-]{1,30})")
+_FILENAME_RE = re.compile(r"\b([\w-]+\.(?:json|md|mp4|py|txt|toml|yaml|yml))\b")
+_CODE_RE = re.compile(r"\b([A-Z][A-Z0-9]{2,}(?:_[A-Z0-9]+)+)\b")
+_SKIP_DIRS = {"knowledge", "skills"}
+
+
+def contract_literals(intent_dir: Path) -> list[str]:
+    """Exact identifiers the built software must use, gathered from the intent."""
+    tokens: set[str] = set()
+    root = Path(intent_dir)
+    for path in sorted(root.rglob("*")):
+        # Prose intent only: JSON here is configuration (scope, contract checks),
+        # and its values are not names the built software must reproduce.
+        if not path.is_file() or path.suffix.lower() not in {".md", ".txt"}:
+            continue
+        rel_parts = set(path.relative_to(root).parts[:-1])
+        if rel_parts & _SKIP_DIRS:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for match in _BACKTICK_RE.finditer(text):
+            token = match.group(1).strip()
+            if not token:
+                continue
+            if any(ch.isspace() for ch in token):
+                # A backticked command line: keep its identifier-shaped words
+                # (`py -3.12 -m house_movie validate` -> house_movie) and drop
+                # the prose.
+                for word in token.split():
+                    if "_" in word or _FILENAME_RE.fullmatch(word):
+                        tokens.add(word.strip("."))
+            elif len(token) > 2:
+                tokens.add(token)
+        tokens.update(_FLAG_RE.findall(text))
+        tokens.update(_FILENAME_RE.findall(text))
+        tokens.update(_CODE_RE.findall(text))
+    # Drop things too generic to be worth forcing, and paths.
+    noise = {"ffmpeg", "python", "json", "true", "false", "none", "status", "error"}
+    return sorted(t for t in tokens
+                  if t.lower() not in noise and "/" not in t and "\\" not in t)
+
+
+def missing_literals(text: str, literals: list[str]) -> list[str]:
+    """Literals absent from the text, matched case-sensitively."""
+    return [token for token in literals if token not in text]
+
+
 def _tranche_ready(tranche: dict) -> bool:
     readiness = tranche.get("readiness")
     if not isinstance(readiness, dict):
@@ -168,28 +228,116 @@ def _gap_valid(obj: dict) -> None:
                             "severity"], "gap_analysis gap")
 
 
+def _strip_code_fence(text: str) -> str:
+    """Remove a surrounding markdown fence from model-produced file content.
+
+    Models habitually wrap file bodies in ```python ... ``` even when asked for
+    raw content. Unstripped, the fence is a syntax error on line 1 and the
+    stage is declared blocked, which looks like a model failure rather than a
+    formatting one.
+    """
+    stripped = text.strip()
+    if not stripped.startswith("```"):
+        return text
+    lines = stripped.splitlines()[1:]          # drop ``` or ```python
+    if lines and lines[-1].strip().startswith("```"):
+        lines = lines[:-1]
+    return "\n".join(lines) + "\n"
+
+
 def _tests_valid(obj: dict) -> None:
     _require_keys(obj, ["files"], "tests")
     if not isinstance(obj["files"], list) or not obj["files"]:
         raise FactoryError("tests: files must be a nonempty list")
+    has_test = False
     for item in obj["files"]:
         _safe_rel(item.get("path"), kind="test")
         if not isinstance(item.get("content"), str):
             raise FactoryError("tests: content must be a string")
+        item["content"] = _strip_code_fence(item["content"])
         if str(item.get("path", "")).endswith(".py"):
             try:
                 ast.parse(item["content"])
             except SyntaxError as exc:
-                raise FactoryError(f"tests: generated test has invalid syntax: {exc}") from exc
+                raise FactoryError(
+                    f"tests: {item.get('path')} has invalid syntax at line "
+                    f"{exc.lineno}: {exc.msg}") from exc
             if re.search(r"^\s*(from|import)\s+conftest\b", item["content"], re.M):
                 raise FactoryError("tests: do not import conftest as a module; "
                                    "use local helpers or fixtures")
             tree = ast.parse(item["content"])
-            if not any(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-                       and node.name.startswith("test_")
-                       for node in ast.walk(tree)):
-                raise FactoryError("tests: generated test file contains no "
-                                   "test_* functions")
+            if any(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                   and node.name.startswith("test_") for node in ast.walk(tree)):
+                has_test = True
+    if not has_test:
+        raise FactoryError("tests: tranche contains no test_* functions")
+
+
+def _module_name(path: str) -> str:
+    parts = list(Path(path).with_suffix("").parts)
+    if parts and parts[-1] == "__init__":
+        parts = parts[:-1]
+    return ".".join(parts)
+
+
+def _defined_names(tree: ast.AST) -> set[str]:
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            names.add(node.name)
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    names.add(target.id)
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                names.add(alias.asname or alias.name)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                names.add(alias.asname or alias.name.split(".")[0])
+    return names
+
+
+def _check_local_attributes(files: list[dict]) -> None:
+    modules: dict[str, set[str]] = {}
+    for item in files:
+        if not str(item.get("path", "")).endswith(".py"):
+            continue
+        tree = ast.parse(item["content"])
+        modules[_module_name(item["path"])] = _defined_names(tree)
+    for item in files:
+        if not str(item.get("path", "")).endswith(".py"):
+            continue
+        tree = ast.parse(item["content"])
+        current = _module_name(item["path"])
+        package = current.rpartition(".")[0]
+        aliases: dict[str, str] = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                base = package if node.level else (node.module or "")
+                for alias in node.names:
+                    local = f"{base}.{alias.name}" if base else alias.name
+                    if local in modules and alias.name not in (node.module or ""):
+                        target = local
+                    elif base in modules:
+                        target = base
+                    else:
+                        target = local
+                    aliases[alias.asname or alias.name] = target
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name in modules:
+                        aliases[alias.asname or alias.name.split(".")[0]] = alias.name
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Attribute)
+                    and isinstance(node.value, ast.Name)
+                    and node.value.id in aliases):
+                target = aliases[node.value.id]
+                if target in modules and node.attr not in modules[target]:
+                    raise FactoryError(
+                        f"code: {item['path']} references missing "
+                        f"{target}.{node.attr}")
 
 
 def _code_valid(obj: dict) -> None:
@@ -200,14 +348,28 @@ def _code_valid(obj: dict) -> None:
         _safe_rel(item.get("path"), kind="code")
         if not isinstance(item.get("content"), str):
             raise FactoryError("code: content must be a string")
+        item["content"] = _strip_code_fence(item["content"])
+        if str(item.get("path", "")).endswith(".py"):
+            try:
+                ast.parse(item["content"])
+            except SyntaxError as exc:
+                raise FactoryError(
+                    f"code: {item.get('path')} has invalid syntax at line "
+                    f"{exc.lineno}: {exc.msg}") from exc
+    _check_local_attributes(obj["files"])
 
 
 class Factory:
     def __init__(self, intent: Path, out: Path, client, *, max_repairs: int = 2,
                  max_tranches: int | None = None, stop_after: str = "build",
-                 force: bool = False):
+                 force: bool = False, knowledge: Path | None = None,
+                 skills: Path | None = None):
         self.intent = Path(intent).resolve()
         self.out = Path(out).resolve()
+        self.knowledge_root = (Path(knowledge).resolve() if knowledge
+                               else self.intent / "knowledge")
+        self.skills_root = (Path(skills).resolve() if skills
+                            else self.intent / "skills")
         self.client = client
         self.max_repairs = max_repairs
         self.max_tranches = max_tranches
@@ -220,6 +382,12 @@ class Factory:
         self.tests_root.mkdir(parents=True, exist_ok=True)
         self.test_runs: list[dict] = []
         self.tranches: list[dict] = []
+        self.contract_checks: list[dict] = []
+        self.scope: dict | None = None
+        self.scope_violations: list[str] = []
+        self.knowledge: list[dict] = []
+        self.skills: list[dict] = []
+        self.capabilities: list[dict] = []
         self.stage_status: dict[str, str] = {}
         self.corpus: dict = {}
         if hasattr(client, "on_attempt"):
@@ -276,7 +444,8 @@ class Factory:
 
     # ---- stages -----------------------------------------------------------
     def stage_inventory(self) -> dict:
-        data = corpus_mod.analyze(self.intent)
+        data = corpus_mod.analyze(self.intent,
+                                  exclude_dirs=("knowledge", "skills"))
         _write(self.out, "00_inventory.json",
                json.dumps(data["inventory"], indent=2, sort_keys=True))
         _write(self.out, "00_coverage.json",
@@ -361,6 +530,63 @@ class Factory:
         self.stage_status["functional"] = "done"
         return data
 
+    def _load_knowledge(self) -> list[dict]:
+        root = self.knowledge_root
+        if not root.is_dir():
+            return []
+        allowed = {".md", ".txt", ".json", ".yaml", ".yml", ".py"}
+        entries = []
+        for path in sorted(root.rglob("*")):
+            if not path.is_file() or path.suffix.lower() not in allowed:
+                continue
+            try:
+                raw = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            try:
+                rel = path.relative_to(self.intent).as_posix()
+            except ValueError:
+                rel = path.relative_to(root).as_posix()
+            entries.append({
+                "id": f"KN-{len(entries) + 1:03d}",
+                "path": rel,
+                "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                "content": raw[:12000],
+                "truncated": len(raw) > 12000,
+            })
+            if len(entries) >= 20:
+                break
+        return entries
+
+    def _load_skills(self) -> list[dict]:
+        root = self.skills_root
+        if not root.is_dir():
+            return []
+        entries = []
+        for child in sorted(root.iterdir()):
+            skill_md = child / "SKILL.md"
+            if not child.is_dir() or not skill_md.is_file():
+                continue
+            try:
+                raw = skill_md.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            try:
+                rel = skill_md.relative_to(self.intent).as_posix()
+            except ValueError:
+                rel = skill_md.relative_to(root).as_posix()
+            entries.append({
+                "id": child.name,
+                "path": rel,
+                "sha256": hashlib.sha256(skill_md.read_bytes()).hexdigest(),
+                "content": raw[:12000],
+                "status": "candidate",
+                "note": "Candidate method, not a requirement or qualified capability.",
+            })
+            if len(entries) >= 20:
+                break
+        return entries
+
     def active_context(self, functional: dict, corpus: dict | None = None) -> dict:
         """Current engineering authority, excluding rejected/superseded history."""
         requirements = []
@@ -391,6 +617,14 @@ class Factory:
             "contradictions": functional.get("contradictions", []),
             "mvp_scope": functional.get("mvp_scope", []),
             "source_details": details,
+            "existing_code": [
+                {"path": path.relative_to(self.workspace).as_posix(),
+                 "content": path.read_text(encoding="utf-8")[:4000]}
+                for path in sorted(self.workspace.rglob("*.py"))
+                if "__pycache__" not in path.parts
+            ][:20],
+            "knowledge": self._load_knowledge(),
+            "skills": self._load_skills(),
             "history_note": ("Rejected and superseded statements remain in the "
                              "functional archive but are not active instructions. "
                              "source_details are exact source wording; do not rename "
@@ -418,12 +652,76 @@ class Factory:
         if cached:
             self.stage_status["technical"] = "cached"
             return cached
-        data = _ask(self.client, prompts.technical, active_context_json, nas_md,
+        # Ground the spec in the identifiers the source actually states. Without
+        # this the writer only sees summarised claims and declares named CLI
+        # subcommands "OPEN / not present in the supplied claims", which then
+        # propagates into code that disagrees with its own tests.
+        literals = self._contract_literals()
+        context = active_context_json
+        if literals:
+            context = active_context_json + (
+                "\n\nEXACT CONTRACT IDENTIFIERS STATED IN THE SOURCE "
+                "(these ARE present; do not mark them OPEN, unstated or "
+                "unspecified, and use them verbatim):\n"
+                + json.dumps(literals)
+            )
+        data = _ask(self.client, prompts.technical, context, nas_md,
                     validator=_technical_valid, stage="technical")
+        data = self._preserve_contract_literals(data)
         self._save_json("technical_json", data)
         self._save_text("technical_md", data["technical_spec_markdown"])
         self.stage_status["technical"] = "done"
         return data
+
+    def _contract_literals(self) -> list[str]:
+        """Intent identifiers, computed once per run."""
+        cached = getattr(self, "_literals_cache", None)
+        if cached is None:
+            try:
+                cached = contract_literals(self.intent)
+            except OSError:
+                cached = []
+            self._literals_cache = cached
+        return cached
+
+    def _preserve_contract_literals(self, data: dict) -> dict:
+        """Re-ask once if the technical spec dropped exact identifiers.
+
+        Only identifiers literally written in the intent are enforced, so this
+        cannot invent requirements: it re-instates names the spec was already
+        obliged to carry.
+        """
+        literals = self._contract_literals()
+        if not literals:
+            return data
+        missing = missing_literals(data["technical_spec_markdown"], literals)
+        if not missing:
+            self.stage_status["technical_literals"] = "complete"
+            return data
+        self._progress(f"technical spec omitted {len(missing)} contract "
+                       f"literal(s); one bounded repair: {', '.join(missing[:8])}")
+        system = (
+            "You are repairing a technical specification so that it can be built. "
+            "Return the SAME JSON object with the SAME keys and the same design, "
+            "except that technical_spec_markdown must name every identifier in "
+            "missing_identifiers verbatim, in the place it belongs (module name, "
+            "CLI subcommands, flags, output filenames, stable error codes). "
+            "Do not rename, drop, merge or otherwise redesign anything. "
+            "Do not add features. Return JSON only."
+        )
+        user = json.dumps({"missing_identifiers": missing,
+                           "technical_spec_markdown": data["technical_spec_markdown"],
+                           "files": data["files"]}, indent=2)
+        try:
+            repaired = self.client.complete_json(system, user)
+            _technical_valid(repaired)
+        except (FactoryError, LLMError, KeyError, TypeError, ValueError) as exc:
+            self.stage_status["technical_literals"] = f"repair_failed: {exc}"
+            return data
+        still = missing_literals(repaired["technical_spec_markdown"], literals)
+        self.stage_status["technical_literals"] = (
+            "repaired" if not still else f"repaired_incomplete({len(still)})")
+        return repaired
 
     def stage_verification(self, active_context_json: str, nas_md: str,
                            technical_md: str) -> dict:
@@ -555,6 +853,55 @@ class Factory:
         return data
 
     # ---- tranche build ----------------------------------------------------
+    def _apply_verification_overrides(self, plan: dict) -> None:
+        path = self.intent / "verification_overrides.json"
+        if not path.is_file():
+            return
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise FactoryError("verification_overrides.json must be an object")
+        by_id = {t.get("id"): t for t in plan.get("tranches", [])}
+        for tid, override in data.items():
+            if tid not in by_id:
+                raise FactoryError(f"verification override for unknown tranche {tid}")
+            method = override.get("verification_method")
+            if method not in ("pytest", "command"):
+                raise FactoryError(f"{tid}: invalid verification method {method!r}")
+            by_id[tid]["verification_method"] = method
+            if method == "command":
+                command = override.get("verification_command")
+                if not isinstance(command, list) or not command:
+                    raise FactoryError(f"{tid}: command override needs argv list")
+                by_id[tid]["verification_command"] = command
+
+    def _run_verification_command(self, tranche: dict) -> dict:
+        command = tranche.get("verification_command")
+        if (not isinstance(command, list) or not command
+                or not all(isinstance(part, str) for part in command)):
+            run = {"exit_code": 1, "timed_out": False, "kind": "command",
+                   "stdout": "", "stderr": "invalid verification_command"}
+            self.test_runs.append(run)
+            return run
+        env = os.environ.copy()
+        env["PYTHONPATH"] = str(self.workspace)
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        env["FACTORY_WORKSPACE"] = str(self.workspace)
+        env["FACTORY_OUT"] = str(self.out)
+        try:
+            proc = subprocess.run(command, cwd=str(self.workspace), env=env,
+                                  capture_output=True, text=True, timeout=300,
+                                  check=False)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            run = {"exit_code": 1, "timed_out": True, "kind": "command",
+                   "stdout": "", "stderr": str(exc)}
+        else:
+            run = {"exit_code": proc.returncode, "timed_out": False,
+                   "kind": "command", "stdout": proc.stdout,
+                   "stderr": proc.stderr, "command": command}
+        run["at_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        self.test_runs.append(run)
+        return run
+
     def _run_tests(self) -> dict:
         env = os.environ.copy()
         env["PYTHONPATH"] = str(self.workspace)
@@ -751,35 +1098,98 @@ class Factory:
                                "outputs and verification are required before coding")
         test_dir = self.tests_root / tid
         test_dir.mkdir(parents=True, exist_ok=True)
+        method = str(tranche.get("verification_method", "pytest"))
+        if method not in ("pytest", "command"):
+            raise FactoryError(f"{tid}: unsupported verification_method {method!r}")
         test_files = []
-        for path in sorted(test_dir.rglob("*.py")):
-            rel = path.relative_to(test_dir).as_posix()
-            if rel.endswith("__init__.py"):
-                continue
-            test_files.append(rel)
-        if not test_files:
-            data = _ask(self.client, prompts.tests, tranche, technical_md,
-                        active_context_json, nas_md, verification_md, plan,
-                        ["contract", "negative", "integration"],
-                        validator=_tests_valid, stage=f"tests:{tid}")
-            for item in data["files"]:
-                rel = _safe_rel(item["path"], kind="test")
-                _write(test_dir, rel, item["content"])
-            _write(test_dir, "TEST_PLAN.md", data.get("test_plan_markdown", ""))
-            test_files = [item["path"] for item in data["files"]]
-            self._ensure_test_packages(test_dir)
-        self._audit_test_scope(test_dir, active_context_json)
-        self.stage_status[f"tests:{tid}"] = "done"
-        test_payload = [
-            {"path": rel, "content": (test_dir / rel).read_text(encoding="utf-8")}
-            for rel in test_files]
+        if method == "pytest":
+            for path in sorted(test_dir.rglob("*.py")):
+                rel = path.relative_to(test_dir).as_posix()
+                if rel.endswith("__init__.py"):
+                    continue
+                test_files.append(rel)
+            if not test_files:
+                try:
+                    data = _ask(self.client, prompts.tests, tranche, technical_md,
+                                active_context_json, nas_md, verification_md, plan,
+                                ["contract", "negative", "integration"],
+                                validator=_tests_valid, stage=f"tests:{tid}")
+                except FactoryError as exc:
+                    self._progress(f"{tid}: test generation blocked: {exc}")
+                    return {"id": tid, "status": "test_generation_blocked",
+                            "repairs": 0, "last_exit_code": None,
+                            "workflow": {}, "lint": {},
+                            "classification": "test_generation_blocked",
+                            "error": str(exc)}
+                for item in data["files"]:
+                    rel = _safe_rel(item["path"], kind="test")
+                    _write(test_dir, rel, item["content"])
+                _write(test_dir, "TEST_PLAN.md", data.get("test_plan_markdown", ""))
+                test_files = [item["path"] for item in data["files"]]
+                self._ensure_test_packages(test_dir)
+            self._audit_test_scope(test_dir, active_context_json)
+            self.stage_status[f"tests:{tid}"] = "done"
+            test_payload = [
+                {"path": rel, "content": (test_dir / rel).read_text(encoding="utf-8")}
+                for rel in test_files]
+        else:
+            test_payload = []
+            self.stage_status[f"tests:{tid}"] = "skipped_command"
 
         existing = self._workspace_text()
         code = _ask(self.client, prompts.code, tranche, technical_md, test_payload,
                     existing, validator=_code_valid, stage=f"code:{tid}")
         self._write_code(code["files"])
 
-        result = self._run_tests()
+        pre_checks = self._run_contract_checks(tranche=tid)
+        attempts = 0
+        while (any(not check.get("passed") for check in pre_checks)
+               and attempts < max(1, self.max_repairs)):
+            attempts += 1
+            self._progress(f"{tid}: contract checks failed; repair {attempts}")
+            before = self._code_signature()
+            self._repair_contract_failure(pre_checks, tranche, technical)
+            if self._code_signature() == before:
+                return {"id": tid, "status": "contract_repair_ineffective",
+                        "repairs": attempts, "last_exit_code": 1,
+                        "workflow": {}, "lint": {},
+                        "classification": "contract_defect",
+                        "contract_checks": pre_checks}
+            pre_checks = self._run_contract_checks(tranche=tid)
+        if any(not check.get("passed") for check in pre_checks):
+            return {"id": tid, "status": "failed_contract",
+                    "repairs": attempts, "last_exit_code": 1,
+                    "workflow": {}, "lint": {},
+                    "classification": "contract_defect",
+                    "contract_checks": pre_checks}
+
+        if method == "command":
+            result = self._run_verification_command(tranche)
+        else:
+            result = self._run_tests()
+        if method == "pytest" and result.get("collection_error"):
+            diagnostic = (result.get("stdout", "") + "\n"
+                          + result.get("stderr", ""))[-6000:]
+            self._progress(f"{tid}: test collection failed; regenerating tests once")
+            for path in sorted(test_dir.rglob("*.py")):
+                path.unlink()
+            try:
+                data = _ask(self.client, prompts.tests, tranche, technical_md,
+                            active_context_json, nas_md, verification_md, plan,
+                            ["contract", "negative", "integration"],
+                            diagnostic=diagnostic, validator=_tests_valid,
+                            stage=f"tests_regen:{tid}")
+            except FactoryError as exc:
+                return {"id": tid, "status": "test_generation_blocked",
+                        "repairs": 0, "last_exit_code": None,
+                        "workflow": {}, "lint": {},
+                        "classification": "test_generation_blocked",
+                        "error": str(exc)}
+            for item in data["files"]:
+                rel = _safe_rel(item["path"], kind="test")
+                _write(test_dir, rel, item["content"])
+            self._ensure_test_packages(test_dir)
+            result = self._run_tests()
         repairs = 0
         stagnated = False
         if result.get("collection_error"):
@@ -835,12 +1245,20 @@ class Factory:
                 f"required {repairs} repair(s); inspect preserved test output" if repairs else
                 f"verification failed ({classification})"),
         }
+        if status != "verified":
+            lesson["failure_record"] = self._failure_record(
+                tid, classification,
+                {"test_exit": result["exit_code"],
+                 "workflow_exit": workflow.get("exit_code"),
+                 "lint_exit": lint.get("exit_code"),
+                 "tests_path": str(self.tests_root / tid)})
         self._append_lesson(lesson)
         return {"id": tid, "goal": tranche["goal"], "status": status,
                 "classification": classification, "stagnated": stagnated,
                 "repairs": repairs, "test_files": test_files,
                 "last_exit_code": result["exit_code"],
-                "workflow": workflow, "lint": lint}
+                "workflow": workflow, "lint": lint,
+                "failure_record": lesson.get("failure_record")}
 
     def _write_code(self, files: list[dict]) -> list[dict]:
         written = []
@@ -868,8 +1286,20 @@ class Factory:
                        f"{corpus['coverage']['claims']} claims")
         if not corpus["claims"]:
             raise FactoryError("intent corpus produced no extractable claims")
+        self.capabilities = self._run_capability_probes()
+        if any(item.get("required") and not item.get("passed")
+               for item in self.capabilities):
+            self._progress("required capability probe failed; stopping before construction")
+            return self._finish("blocked_capability")
+        if self.capabilities:
+            self._progress(f"capability probes: {len(self.capabilities)} run")
         functional = self.stage_functional(corpus)
         self._progress("functional description synthesized from claims")
+        self.scope = self._load_scope()
+        self._check_scope(functional)
+        if self.scope_violations:
+            self._progress("scope violations: " + "; ".join(self.scope_violations))
+            return self._finish("blocked_scope")
         active = self.active_context(functional, corpus)
         active["command_contracts"] = corpus_mod.command_contracts(corpus["claims"])
         _write(self.out, "01_active_context.json",
@@ -895,6 +1325,12 @@ class Factory:
         plan = self.stage_plan(technical["technical_spec_markdown"],
                                verification["verification_strategy_markdown"],
                                technical["files"])
+        self._apply_verification_overrides(plan)
+        self._check_scope(functional, plan,
+                          technical["technical_spec_markdown"])
+        if self.scope_violations:
+            self._progress("scope violations: " + "; ".join(self.scope_violations))
+            return self._finish("blocked_scope")
         self.stage_traceability(functional, nas, plan)
         gaps = self.stage_gap_analysis(active_json, nas["nas_markdown"],
                                        technical["technical_spec_markdown"], plan)
@@ -905,6 +1341,7 @@ class Factory:
                            "performing one bounded plan revision")
             plan = self.stage_plan_revision(active_json, gaps,
                                             technical["technical_spec_markdown"], plan)
+            self._apply_verification_overrides(plan)
             gaps = self.stage_gap_analysis(active_json, nas["nas_markdown"],
                                            technical["technical_spec_markdown"],
                                            plan, force=True)
@@ -933,17 +1370,385 @@ class Factory:
                            f"{outcome['workflow'].get('exit_code')}, lint "
                            f"{outcome['lint'].get('exit_code')})")
             results.append(outcome)
+            if outcome["status"] == "test_generation_blocked":
+                return self._finish("test_generation_blocked", tranches=results)
+            if outcome["status"] == "failed_contract":
+                return self._finish("failed_contract", tranches=results)
+            if outcome["status"] == "contract_repair_ineffective":
+                return self._finish("contract_repair_ineffective", tranches=results)
             if outcome["status"] != "verified":
                 return self._finish("failed", tranches=results)
+        self.contract_checks = self._run_contract_checks()
+        if any(not check.get("passed") for check in self.contract_checks):
+            self._progress("contract checks failed; one bounded repair attempt")
+            self._repair_contract_failure(self.contract_checks, tranches[-1],
+                                          technical)
+            self.contract_checks = self._run_contract_checks()
+            if any(not check.get("passed") for check in self.contract_checks):
+                return self._finish("failed_contract", tranches=results)
         return self._finish("complete", tranches=results)
+
+    def _run_contract_checks(self, tranche: str | None = None) -> list[dict]:
+        path = self.intent / "contract_checks.json"
+        if not path.is_file():
+            return []
+        try:
+            spec = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            return [{"name": "contract_checks", "passed": False,
+                     "reason": f"invalid contract_checks.json: {exc}"}]
+        results = []
+        env = os.environ.copy()
+        env["PYTHONPATH"] = str(self.workspace)
+        for check in spec.get("checks", []):
+            if tranche is not None:
+                if check.get("tranche") != tranche:
+                    continue
+            elif check.get("tranche"):
+                continue
+            name = str(check.get("name", "check"))
+            module = str(check.get("module", ""))
+            argv = check.get("argv", [])
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", module) or not isinstance(argv, list):
+                results.append({"name": name, "passed": False,
+                                "reason": "invalid module/argv"})
+                continue
+            working = self.out / "contracts" / re.sub(r"[^A-Za-z0-9_.-]", "_", name)
+            working.mkdir(parents=True, exist_ok=True)
+            for fname, content in (check.get("fixtures") or {}).items():
+                rel = _safe_rel(str(fname), kind="fixture")
+                if not isinstance(content, str):
+                    content = json.dumps(content)
+                _write(working, rel, content)
+            if check.get("type") == "http":
+                with socket.socket() as sock:
+                    sock.bind(("127.0.0.1", 0))
+                    port = sock.getsockname()[1]
+                http_argv = [str(a).replace("{port}", str(port)) for a in argv]
+                server = subprocess.Popen(
+                    [sys.executable, "-m", module, *http_argv],
+                    cwd=str(working), env=env,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                try:
+                    for _ in range(100):
+                        try:
+                            with socket.create_connection(("127.0.0.1", port),
+                                                          timeout=0.2):
+                                break
+                        except OSError:
+                            if server.poll() is not None:
+                                break
+                            time.sleep(0.05)
+                    req_spec = check.get("request", {})
+                    data = None
+                    if "json" in req_spec:
+                        data = json.dumps(req_spec["json"]).encode()
+                    request = urllib.request.Request(
+                        f"http://127.0.0.1:{port}{req_spec.get('path', '/')}",
+                        data=data, method=req_spec.get("method", "GET"),
+                        headers={"Content-Type": "application/json"})
+                    try:
+                        with urllib.request.urlopen(request, timeout=10) as response:
+                            status = response.status
+                            raw = response.read()
+                    except urllib.error.HTTPError as exc:
+                        status = exc.code
+                        raw = exc.read()
+                    parsed = json.loads(raw) if raw else None
+                    passed = (status == check.get("expected_status")
+                              and (("expected_json" not in check)
+                                   or parsed == check["expected_json"]))
+                    results.append({"name": name, "passed": passed,
+                                    "status": status, "body": parsed,
+                                    "expected_status": check.get("expected_status"),
+                                    "expected_json": check.get("expected_json")})
+                except Exception as exc:  # noqa: BLE001
+                    results.append({"name": name, "passed": False,
+                                    "reason": f"http contract check failed: {exc}"})
+                finally:
+                    server.terminate()
+                    try:
+                        server.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        server.kill()
+                continue
+            try:
+                proc = subprocess.run([sys.executable, "-m", module, *argv],
+                                      cwd=str(working), env=env,
+                                      capture_output=True, text=True, timeout=120,
+                                      check=False)
+            except subprocess.TimeoutExpired:
+                results.append({"name": name, "passed": False,
+                                "reason": "contract check timed out"})
+                continue
+            expected_exit = check.get("expected_exit", "zero")
+            exit_ok = ((proc.returncode == 0) if expected_exit == "zero"
+                       else (proc.returncode != 0))
+            json_ok = True
+            parsed = None
+            if "expected_stdout_json" in check:
+                try:
+                    parsed = json.loads(proc.stdout)
+                except json.JSONDecodeError:
+                    json_ok = False
+                if json_ok:
+                    json_ok = parsed == check["expected_stdout_json"]
+            files_ok = True
+            file_failures = []
+            for rel, needles in (check.get("files_contain") or {}).items():
+                rel_safe = _safe_rel(str(rel), kind="fixture")
+                target = working / rel_safe
+                if not target.is_file():
+                    files_ok = False
+                    file_failures.append({"path": rel_safe, "missing_file": True})
+                    continue
+                text = target.read_text(encoding="utf-8", errors="replace")
+                missing = [str(n) for n in needles if str(n) not in text]
+                if missing:
+                    files_ok = False
+                    file_failures.append({"path": rel_safe, "missing": missing})
+            type_names = {"list": list, "dict": dict, "str": str,
+                          "int": int, "bool": bool}
+            for rel, expected in (check.get("json_checks") or {}).items():
+                rel_safe = _safe_rel(str(rel), kind="fixture")
+                target = working / rel_safe
+                try:
+                    parsed_json = json.loads(target.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError) as exc:
+                    files_ok = False
+                    file_failures.append({"path": rel_safe,
+                                          "json_error": str(exc)})
+                    continue
+                if not isinstance(parsed_json, dict):
+                    files_ok = False
+                    file_failures.append({"path": rel_safe,
+                                          "json_error": "top level must be object"})
+                    continue
+                for key, type_name in expected.items():
+                    want = type_names.get(str(type_name))
+                    if want is None or not isinstance(parsed_json.get(key), want):
+                        files_ok = False
+                        file_failures.append(
+                            {"path": rel_safe, "key": key,
+                             "expected_type": type_name})
+            for rel, rules in (check.get("file_checks") or {}).items():
+                rel_safe = _safe_rel(str(rel), kind="fixture")
+                target = working / rel_safe
+                try:
+                    blob = target.read_bytes()
+                except OSError:
+                    files_ok = False
+                    file_failures.append({"path": rel_safe, "missing_file": True})
+                    continue
+                min_size = rules.get("min_size")
+                if min_size is not None and len(blob) < int(min_size):
+                    files_ok = False
+                    file_failures.append(
+                        {"path": rel_safe, "size": len(blob),
+                         "min_size": int(min_size)})
+                magic = rules.get("magic")
+                if magic is not None and str(magic).encode() not in blob[:128]:
+                    files_ok = False
+                    file_failures.append(
+                        {"path": rel_safe, "missing_magic": str(magic)})
+            passed = exit_ok and json_ok and files_ok
+            results.append({"name": name, "passed": passed,
+                            "exit_code": proc.returncode,
+                            "stdout": proc.stdout[-3000:],
+                            "stderr": proc.stderr[-3000:],
+                            "expected_exit": expected_exit,
+                            "files_contain_failures": file_failures,
+                            "expected_stdout_json": check.get("expected_stdout_json")})
+        return results
+
+    def _repair_contract_failure(self, checks: list[dict], tranche: dict,
+                                 technical: dict) -> None:
+        failed = [c for c in checks if not c.get("passed")]
+        diagnostic = json.dumps(failed, indent=2)
+        repaired = _ask(self.client, prompts.repair, tranche,
+                        technical["technical_spec_markdown"],
+                        "Contract checks failed. Fix the application; do not "
+                        "change the checks. Rewrite the affected files completely "
+                        "and reproduce the required strings exactly.\n" + diagnostic,
+                        self._workspace_text(), validator=_code_valid,
+                        stage="repair:contract")
+        self._write_code(repaired["files"])
+
+    def _intent_digest(self) -> str:
+        digest = hashlib.sha256()
+        for path in sorted(self.intent.rglob("*")):
+            if not path.is_file() or path.name == "scope.json":
+                continue
+            if "__pycache__" in path.parts:
+                continue
+            digest.update(path.relative_to(self.intent).as_posix().encode())
+            digest.update(path.read_bytes())
+        return digest.hexdigest()
+
+    def _load_scope(self) -> dict | None:
+        path = self.intent / "scope.json"
+        if not path.is_file():
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            self.scope_violations.append(f"invalid scope.json: {exc}")
+            return {}
+        if not isinstance(data, dict):
+            self.scope_violations.append("scope.json must be an object")
+            return {}
+        for key in ("allowed_requirements", "allowed_file_prefixes",
+                    "allowed_effects"):
+            if key in data and not isinstance(data[key], list):
+                self.scope_violations.append(f"scope.{key} must be a list")
+        if "requirements" in data and not isinstance(data["requirements"], dict):
+            self.scope_violations.append("scope.requirements must be an object")
+        if "max_tranches" in data and not isinstance(data["max_tranches"], int):
+            self.scope_violations.append("scope.max_tranches must be an integer")
+        expected = data.get("intent_sha256")
+        if expected:
+            actual = self._intent_digest()
+            if actual != expected:
+                self.scope_violations.append(
+                    "stale authorization: intent corpus hash changed")
+        return data
+
+    def _check_scope(self, functional: dict, plan: dict | None = None,
+                     technical_md: str = "") -> None:
+        if not self.scope:
+            return
+        approved = self.scope.get("requirements")
+        allowed_reqs = self.scope.get("allowed_requirements")
+        for req in functional.get("requirements", []):
+            rid = req.get("id")
+            if isinstance(approved, dict):
+                if rid not in approved:
+                    self.scope_violations.append(
+                        f"requirement {rid} is outside approved scope")
+                elif (str(req.get("statement", "")).strip()
+                      != str(approved[rid]).strip()):
+                    self.scope_violations.append(
+                        f"requirement {rid} content differs from approved text")
+            elif allowed_reqs is not None and rid not in allowed_reqs:
+                self.scope_violations.append(
+                    f"requirement {rid} is outside approved scope")
+        if plan is not None:
+            allowed_paths = self.scope.get("allowed_file_prefixes")
+            max_tranches = self.scope.get("max_tranches")
+            if max_tranches is not None and len(plan.get("tranches", [])) > max_tranches:
+                self.scope_violations.append(
+                    f"plan has {len(plan.get('tranches', []))} tranches; "
+                    f"scope allows {max_tranches}")
+            if allowed_paths is not None:
+                for tranche in plan.get("tranches", []):
+                    for path in tranche.get("files", []):
+                        if not any(str(path).startswith(prefix)
+                                   for prefix in allowed_paths):
+                            self.scope_violations.append(
+                                f"file {path} is outside approved scope")
+        allowed_effects = self.scope.get("allowed_effects")
+        if allowed_effects is not None and technical_md:
+            lowered = technical_md.lower()
+            patterns = {
+                "network": ("socket", "urllib", "requests.", "http://", "https://"),
+                "process_exec": ("subprocess", "os.system", "popen", "spawn"),
+                "delete": ("rmtree", "unlink", "os.remove", "delete("),
+            }
+            for effect, words in patterns.items():
+                if effect not in allowed_effects and any(w in lowered for w in words):
+                    self.scope_violations.append(
+                        f"external effect {effect} is not authorized")
+
+    def _run_capability_probes(self) -> list[dict]:
+        path = self.intent / "capabilities.json"
+        if not path.is_file():
+            return []
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            return [{"id": "capabilities", "required": True,
+                     "passed": False, "error": f"invalid capabilities.json: {exc}"}]
+        probes = data.get("capabilities", []) if isinstance(data, dict) else []
+        results = []
+        env = os.environ.copy()
+        env["PYTHONPATH"] = str(self.workspace)
+        for probe in probes:
+            command = probe.get("command")
+            name = str(probe.get("id", "capability"))
+            required = bool(probe.get("required", True))
+            if (not isinstance(command, list) or not command
+                    or not all(isinstance(part, str) for part in command)):
+                results.append({"id": name, "required": required,
+                                "passed": False, "error": "invalid command"})
+                continue
+            try:
+                proc = subprocess.run(command, cwd=str(self.workspace), env=env,
+                                      capture_output=True, text=True,
+                                      timeout=int(probe.get("timeout", 60)),
+                                      check=False)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                results.append({"id": name, "required": required,
+                                "passed": False, "error": str(exc)})
+                continue
+            expected = probe.get("expected_exit", "zero")
+            passed = ((proc.returncode == 0) if expected == "zero"
+                      else (proc.returncode != 0))
+            results.append({"id": name, "required": required, "passed": passed,
+                            "exit_code": proc.returncode,
+                            "stdout": proc.stdout[-2000:],
+                            "stderr": proc.stderr[-2000:]})
+        return results
+
+    def _failure_record(self, tid: str, classification: str,
+                        evidence: dict | None = None) -> dict:
+        actions = {
+            "test_collection_defect": "regenerate tests or fix collection",
+            "test_defect_possible": "inspect and replace generated tests",
+            "workflow_defect_possible": "repair the declared workflow",
+            "lint_or_maintainability_defect": "fix lint or maintainability defect",
+            "implementation_or_design_defect": "repair implementation",
+            "contract_defect": "repair the failing artifact contract",
+            "test_generation_blocked": "acquire valid test generation",
+            "blocked_scope": "obtain owner authorization",
+            "unclassified": "inspect evidence manually",
+        }
+        return {
+            "stage": "tranche",
+            "tranche": tid,
+            "classification": classification,
+            "recommended_action": actions.get(
+                classification, "inspect evidence and classify"),
+            "evidence": evidence or {},
+        }
 
     def _finish(self, status: str, tranches: list[dict] | None = None) -> dict:
         evidence = {
             "status": status,
+            "acceptance_state": {
+                "internal": ("build_verified" if status == "complete"
+                             else "not_verified"),
+                "protected": "not_run",
+                "owner": "not_granted",
+                "release": "not_accepted",
+            },
             "intent_root": str(self.intent),
             "out_root": str(self.out),
             "stage_status": self.stage_status,
             "tranches": tranches or [],
+            "contract_checks": self.contract_checks,
+            "scope": self.scope,
+            "scope_violations": self.scope_violations,
+            "capabilities": self.capabilities,
+            "knowledge": [
+                {"id": item["id"], "path": item["path"],
+                 "sha256": item["sha256"]}
+                for item in self._load_knowledge()
+            ],
+            "skills": [
+                {"id": item["id"], "path": item["path"],
+                 "sha256": item["sha256"]}
+                for item in self._load_skills()
+            ],
             "test_runs": self.test_runs,
             "usage": self.client.usage.__dict__,
             "workspace_files": [
@@ -961,6 +1766,9 @@ class Factory:
     def _summary(self, status: str, tranches: list[dict]) -> str:
         lines = ["# Delivery Summary", "",
                  f"- Status: **{status}**",
+                 "- Acceptance: internal="
+                 + ("build_verified" if status == "complete" else "not_verified")
+                 + "; protected=not_run; owner=not_granted; release=not_accepted",
                  f"- Intent: `{self.intent.name}`",
                  f"- Model calls: {self.client.usage.calls}",
                  f"- Reported cost: ${self.client.usage.cost_usd:.4f}"
@@ -1002,6 +1810,9 @@ class Factory:
             "# Code Factory Run Report",
             "",
             f"- Status: `{status}`",
+            "- Acceptance: internal="
+            + ("build_verified" if status == "complete" else "not_verified")
+            + "; protected=not_run; owner=not_granted; release=not_accepted",
             f"- Intent: `{self.intent}`",
             f"- Output: `{self.out}`",
             f"- Model calls: {self.client.usage.calls}",

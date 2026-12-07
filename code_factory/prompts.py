@@ -238,6 +238,15 @@ internal exception hierarchy or expose internal constructors as required
 contracts unless the functional specification explicitly requires them; error
 behavior is normally observed at the CLI/module boundary.
 Specify how each NAS contract is satisfied.
+If the active context contains `existing_code`, this is a brownfield enhancement:
+preserve existing public functions and behavior, modify those files in place, and
+do not create a parallel package with a new name.
+`knowledge` entries are reference material, not requirements. Use exact workflow
+JSON, node names, token names and command contracts from them; do not invent
+tool syntax. The owner specification remains authoritative.
+`skills` entries are candidate procedures. Use them only after checking their
+prerequisites and declared limits; they cannot change requirements, scope or
+acceptance.
 Choose the simplest adequate technology: plain files when sufficient, SQLite for
 local/embedded or modest-concurrency persistence, PostgreSQL only when server-side
 concurrency or operations genuinely require it; avoid proprietary/licensed
@@ -358,6 +367,11 @@ file. Detail the near-term tranche;
 later tranches may remain outlines until they become current. If splitting would
 add coordination cost without improving reliability, stop.
 
+Each tranche may declare `verification_method`: `"pytest"` (default) or
+`"command"`. A command tranche also declares `verification_command` as an argv
+list. Use `"command"` only when pytest is inappropriate (tool smoke, native
+binary, media artifact); the command must exercise the declared behavior.
+
 Allocate deeper design effort to high-impact, difficult-to-reverse decisions;
 take reasonable defaults for inexpensive, reversible details.
 
@@ -374,7 +388,7 @@ contracts trace to."""
 
 def tests(tranche: dict, technical_md: str, functional_md: str,
           nas_md: str, verification_md: str, plan: dict,
-          test_strategy: list[str]) -> tuple[str, str]:
+          test_strategy: list[str], diagnostic: str = "") -> tuple[str, str]:
     import json
     user = f"""Write the executable pytest suite for this tranche BEFORE seeing its
 implementation. Tests must be derived from the specification, not from code.
@@ -470,6 +484,10 @@ Rules:
 - do not assert the absence of behavior that a later tranche is planned to add;
   a passing test for this tranche must remain valid after later tranches are built;
 - paths are relative to the tests directory."""
+    if diagnostic:
+        user += ("\n\nYour previous test tranche failed collection with this "
+                 "diagnostic. Regenerate a complete suite that fixes it and "
+                 "includes every helper module it imports:\n" + diagnostic[-6000:])
     return SYSTEM, user
 
 
@@ -514,6 +532,10 @@ Rules:
   for retrieval, 400/404 for errors); never substitute a default success code;
 - when running subprocesses against a target directory, set cwd to that directory
   and put it on PYTHONPATH so generated modules import correctly;
+- pytest exit code 5 (no tests collected) is not a failure when the accumulated
+  suite is legitimately empty; distinguish it from collection errors;
+- when the specification names report sections or headings, emit those exact
+  heading strings; do not paraphrase them;
 - when a failure contract specifies a JSON object on stdout, emit it even with a
   nonzero exit; do not put the specified JSON only on stderr;
 - every CLI subcommand must emit exactly the stdout/exit behavior required by

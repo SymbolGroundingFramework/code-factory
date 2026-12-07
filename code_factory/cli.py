@@ -16,7 +16,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version="code_factory 0.1.0")
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("build", help="build software from an INTENT corpus")
-    p.add_argument("--intent", required=True, help="folder of Markdown/text intent files")
+    p.add_argument("--assignment", help="single folder with intent/, knowledge/, skills/")
+    p.add_argument("--intent", help="folder of Markdown/text intent files")
+    p.add_argument("--knowledge", help="reference folder; not requirements")
+    p.add_argument("--skills", help="skill folder; candidate methods, not requirements")
     p.add_argument("--out", required=True, help="output folder for artifacts and workspace")
     p.add_argument("--model", default=DEFAULT_MODEL)
     p.add_argument("--max-repairs", type=int, default=2)
@@ -33,7 +36,24 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
-    intent = Path(args.intent).resolve()
+    assignment = Path(args.assignment).resolve() if args.assignment else None
+    if assignment is not None:
+        intent = (Path(args.intent).resolve() if args.intent
+                  else assignment / "intent")
+        if not intent.is_dir() and assignment.is_dir():
+            intent = assignment
+        knowledge = (Path(args.knowledge).resolve() if args.knowledge
+                     else assignment / "knowledge")
+        skills = (Path(args.skills).resolve() if args.skills
+                  else assignment / "skills")
+    else:
+        if not args.intent:
+            print(json.dumps({"status": "error",
+                              "error": "either --assignment or --intent is required"}))
+            return 2
+        intent = Path(args.intent).resolve()
+        knowledge = args.knowledge
+        skills = args.skills
     out = Path(args.out).resolve()
     if intent == out or str(out).startswith(str(intent) + "\\"):
         print(json.dumps({"status": "error",
@@ -47,7 +67,8 @@ def main(argv=None) -> int:
                               max_cost_usd=args.max_cost_usd)
     factory = Factory(intent, out, client, max_repairs=args.max_repairs,
                       max_tranches=args.max_tranches, stop_after=args.stop_after,
-                      force=args.force)
+                      force=args.force, knowledge=knowledge,
+                      skills=skills)
     try:
         evidence = factory.run()
     except (FactoryError, LLMError) as exc:

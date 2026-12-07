@@ -1,10 +1,11 @@
 import json
+import sys
 from pathlib import Path
 
 import pytest
 
 from code_factory.llm import FakeClient, LLMError
-from code_factory.pipeline import Factory, FactoryError
+from code_factory.pipeline import Factory, FactoryError, contract_literals, missing_literals
 
 
 def intent_dir(tmp_path: Path) -> Path:
@@ -122,6 +123,9 @@ def test_full_pipeline_with_fake_model_and_one_repair(tmp_path):
     factory = Factory(intent, out, client, max_repairs=2)
     evidence = factory.run()
     assert evidence["status"] == "complete", evidence
+    assert evidence["acceptance_state"] == {
+        "internal": "build_verified", "protected": "not_run",
+        "owner": "not_granted", "release": "not_accepted"}
     assert evidence["tranches"][0]["status"] == "verified"
     assert evidence["tranches"][0]["repairs"] == 1
     assert evidence["test_runs"][-1]["exit_code"] == 0
@@ -242,6 +246,8 @@ def test_repair_stagnation_stops_early(tmp_path):
     tranche = evidence["tranches"][0]
     assert tranche["stagnated"] is True
     assert tranche["repairs"] == 1
+    assert tranche["failure_record"]["stage"] == "tranche"
+    assert tranche["failure_record"]["recommended_action"]
 
 
 def test_generated_test_syntax_is_validated(tmp_path):
@@ -325,6 +331,283 @@ def test_plan_rejects_unready_first_tranche():
     ]}
     with pytest.raises(FactoryError):
         _plan_valid(plan)
+
+
+def test_explicit_knowledge_folder_is_reference(tmp_path):
+    intent = intent_dir(tmp_path)
+    pack = tmp_path / "pack"
+    (pack / "workflows").mkdir(parents=True)
+    (pack / "workflows" / "demo.json").write_text('{"$prompt": true}',
+                                                  encoding="utf-8")
+    factory = Factory(intent, tmp_path / "out", FakeClient([]), knowledge=pack)
+    context = factory.active_context(functional_response(), {})
+    assert context["knowledge"][0]["path"] == "workflows/demo.json"
+
+
+def test_knowledge_is_reference_not_requirements(tmp_path):
+    intent = intent_dir(tmp_path)
+    kdir = intent / "knowledge" / "workflows"
+    kdir.mkdir(parents=True)
+    (kdir / "demo.json").write_text(
+        '{"tokens": ["$prompt"], "MUST": "this is reference"}',
+        encoding="utf-8")
+    from code_factory import corpus
+    data = corpus.analyze(intent, exclude_dirs=("knowledge",))
+    assert not any("$prompt" in c["text"] for c in data["claims"])
+    factory = Factory(intent, tmp_path / "out", FakeClient([]))
+    context = factory.active_context(functional_response(), {})
+    assert context["knowledge"][0]["path"] == "knowledge/workflows/demo.json"
+    assert "$prompt" in context["knowledge"][0]["content"]
+
+
+def plan_command_response():
+    data = plan_response()
+    data["tranches"][0]["verification_method"] = "command"
+    data["tranches"][0]["verification_command"] = [
+        sys.executable, "-c", "print('tool verification ok')"]
+    return data
+
+
+def test_code_valid_rejects_missing_local_attribute():
+    from code_factory.pipeline import _code_valid
+    with pytest.raises(FactoryError):
+        _code_valid({"files": [
+            {"path": "app/main.py", "content":
+             "from . import render\n\n\ndef f():\n    raise render.RenderError('x')\n"},
+            {"path": "app/render.py", "content": "X = 1\n"},
+        ]})
+    _code_valid({"files": [
+        {"path": "app/main.py", "content":
+         "from . import render\n\n\ndef f():\n    raise render.RenderError('x')\n"},
+        {"path": "app/render.py", "content":
+         "class RenderError(Exception):\n    pass\n"},
+    ]})
+
+
+def test_contract_repair_without_change_is_detected(tmp_path):
+    factory = Factory(intent_dir(tmp_path), tmp_path / "out",
+                      FakeClient([good_code()]))
+    factory._write_code(good_code()["files"])
+    before = factory._code_signature()
+    factory._repair_contract_failure(
+        [{"name": "x", "passed": False}],
+        {"id": "T1"}, {"technical_spec_markdown": "# x"})
+    assert factory._code_signature() == before
+
+
+def test_skills_are_candidate_methods_not_requirements(tmp_path):
+    intent = intent_dir(tmp_path)
+    sdir = intent / "skills" / "blender-scene"
+    sdir.mkdir(parents=True)
+    (sdir / "SKILL.md").write_text(
+        "# Blender Scene\n\nMUST create a cube.\n", encoding="utf-8")
+    from code_factory import corpus
+    data = corpus.analyze(intent, exclude_dirs=("knowledge", "skills"))
+    assert not any("MUST create a cube" in c["text"] for c in data["claims"])
+    factory = Factory(intent, tmp_path / "out", FakeClient([]))
+    context = factory.active_context(functional_response(), {})
+    assert context["skills"][0]["id"] == "blender-scene"
+    assert context["skills"][0]["status"] == "candidate"
+
+
+def test_external_skills_folder_is_reference(tmp_path):
+    intent = intent_dir(tmp_path)
+    pack = tmp_path / "skills"
+    (pack / "demo").mkdir(parents=True)
+    (pack / "demo" / "SKILL.md").write_text("# Demo\n", encoding="utf-8")
+    factory = Factory(intent, tmp_path / "out", FakeClient([]), skills=pack)
+    context = factory.active_context(functional_response(), {})
+    assert context["skills"][0]["path"] == "demo/SKILL.md"
+
+
+def test_required_capability_failure_blocks_before_model_calls(tmp_path):
+    intent = intent_dir(tmp_path)
+    (intent / "capabilities.json").write_text(json.dumps({"capabilities": [
+        {"id": "missing", "required": True,
+         "command": [sys.executable, "-c", "raise SystemExit(4)"]}]}),
+        encoding="utf-8")
+    client = FakeClient([])
+    factory = Factory(intent, tmp_path / "out", client)
+    evidence = factory.run()
+    assert evidence["status"] == "blocked_capability"
+    assert evidence["capabilities"][0]["passed"] is False
+    assert client.calls == 0
+
+
+def test_optional_capability_failure_does_not_block(tmp_path):
+    intent = intent_dir(tmp_path)
+    (intent / "capabilities.json").write_text(json.dumps({"capabilities": [
+        {"id": "optional", "required": False,
+         "command": [sys.executable, "-c", "raise SystemExit(4)"]}]}),
+        encoding="utf-8")
+    client = FakeClient([functional_response(), nas_response(),
+                         technical_response(), verification_response(),
+                         plan_response(), gap_response(), payload_tests(),
+                         good_code()])
+    factory = Factory(intent, tmp_path / "out", client)
+    evidence = factory.run()
+    assert evidence["status"] == "complete"
+    assert evidence["capabilities"][0]["passed"] is False
+
+
+def test_owner_can_override_verification_method(tmp_path):
+    intent = intent_dir(tmp_path)
+    (intent / "verification_overrides.json").write_text(json.dumps({
+        "T1": {"verification_method": "command",
+               "verification_command": [sys.executable, "-c",
+                                        "print('override ok')"]}}),
+        encoding="utf-8")
+    client = FakeClient([functional_response(), nas_response(),
+                         technical_response(), verification_response(),
+                         plan_response(), gap_response(), good_code()])
+    factory = Factory(intent, tmp_path / "out", client)
+    evidence = factory.run()
+    assert evidence["status"] == "complete"
+    assert evidence["test_runs"][-1]["kind"] == "command"
+
+
+def test_command_verification_skips_pytest_and_passes(tmp_path):
+    client = FakeClient([functional_response(), nas_response(),
+                         technical_response(), verification_response(),
+                         plan_command_response(), gap_response(), good_code()])
+    factory = Factory(intent_dir(tmp_path), tmp_path / "out", client)
+    evidence = factory.run()
+    assert evidence["status"] == "complete"
+    assert evidence["tranches"][0]["status"] == "verified"
+    assert evidence["test_runs"][-1]["kind"] == "command"
+    assert evidence["test_runs"][-1]["exit_code"] == 0
+
+
+def test_scope_content_binding_allows_authorized_plan(tmp_path):
+    intent = intent_dir(tmp_path)
+    (intent / "scope.json").write_text(json.dumps({
+        "requirements": {"REQ-001": "count words"},
+        "allowed_file_prefixes": ["wordcount.py"],
+        "allowed_effects": ["filesystem_write"],
+        "max_tranches": 1}), encoding="utf-8")
+    client = FakeClient([functional_response(), nas_response(),
+                         technical_response(), verification_response(),
+                         plan_response(), gap_response(), payload_tests(),
+                         bad_code(), good_code()])
+    factory = Factory(intent, tmp_path / "out", client, max_tranches=1)
+    evidence = factory.run()
+    assert evidence["status"] == "complete", evidence.get("scope_violations")
+
+
+def test_scope_blocks_weakened_requirement_text(tmp_path):
+    intent = intent_dir(tmp_path)
+    (intent / "scope.json").write_text(json.dumps({
+        "requirements": {"REQ-001": "count lines"}}), encoding="utf-8")
+    client = FakeClient([functional_response()])
+    factory = Factory(intent, tmp_path / "out", client, stop_after="functional")
+    evidence = factory.run()
+    assert evidence["status"] == "blocked_scope"
+    assert any("content differs" in item for item in evidence["scope_violations"])
+
+
+def test_scope_blocks_unauthorized_external_effect(tmp_path):
+    intent = intent_dir(tmp_path)
+    factory = Factory(intent, tmp_path / "out", FakeClient([]))
+    factory.scope = {"allowed_effects": ["filesystem_write"]}
+    factory._check_scope(functional_response(),
+                         technical_md="implementation uses subprocess")
+    assert any("process_exec" in item for item in factory.scope_violations)
+
+
+def test_scope_rejects_stale_authorization(tmp_path):
+    intent = intent_dir(tmp_path)
+    (intent / "scope.json").write_text(json.dumps({
+        "requirements": {"REQ-001": "count words"},
+        "intent_sha256": "deadbeef"}), encoding="utf-8")
+    client = FakeClient([functional_response()])
+    factory = Factory(intent, tmp_path / "out", client, stop_after="functional")
+    evidence = factory.run()
+    assert evidence["status"] == "blocked_scope"
+    assert any("stale authorization" in item for item in evidence["scope_violations"])
+
+
+def test_scope_blocks_unapproved_requirement(tmp_path):
+    intent = intent_dir(tmp_path)
+    (intent / "scope.json").write_text(json.dumps({
+        "allowed_requirements": ["REQ-999"]}), encoding="utf-8")
+    client = FakeClient([functional_response()])
+    factory = Factory(intent, tmp_path / "out", client, stop_after="functional")
+    evidence = factory.run()
+    assert evidence["status"] == "blocked_scope"
+    assert evidence["scope_violations"]
+    assert client.calls == 1
+
+
+def test_scope_blocks_unapproved_plan_file(tmp_path):
+    intent = intent_dir(tmp_path)
+    (intent / "scope.json").write_text(json.dumps({
+        "allowed_requirements": ["REQ-001"],
+        "allowed_file_prefixes": ["app/"]}), encoding="utf-8")
+    client = FakeClient([functional_response(), nas_response(),
+                         technical_response(), verification_response(),
+                         plan_response()])
+    factory = Factory(intent, tmp_path / "out", client)
+    evidence = factory.run()
+    assert evidence["status"] == "blocked_scope"
+    assert any("wordcount.py" in item for item in evidence["scope_violations"])
+
+
+def test_test_support_files_are_allowed_with_a_real_test():
+    from code_factory.pipeline import _tests_valid
+    _tests_valid({"files": [
+        {"path": "conftest.py", "content": "import pytest\n"},
+        {"path": "test_x.py", "content": "def test_x():\n    assert True\n"},
+    ]})
+    try:
+        _tests_valid({"files": [
+            {"path": "helpers.py", "content": "def helper():\n    return 1\n"}]})
+    except Exception:
+        pass
+    else:
+        raise AssertionError("helper-only tranche must be rejected")
+
+
+def test_invalid_test_generation_blocks_before_code(tmp_path):
+    bad_tests = {"files": [{"path": "test_x.py",
+                            "content": "def helper():\n    return 1\n"}],
+                 "test_plan_markdown": "# Test Plan\n"}
+    client = FakeClient([functional_response(), nas_response(),
+                         technical_response(), verification_response(),
+                         plan_response(), gap_response(), bad_tests, bad_tests])
+    factory = Factory(intent_dir(tmp_path), tmp_path / "out", client)
+    evidence = factory.run()
+    assert evidence["status"] == "test_generation_blocked"
+    assert evidence["tranches"][0]["status"] == "test_generation_blocked"
+    assert not (tmp_path / "out" / "workspace" / "wordcount.py").exists()
+
+
+def test_contract_checks_execute_and_compare(tmp_path):
+    intent = tmp_path / "i"
+    intent.mkdir()
+    (intent / "contract_checks.json").write_text(json.dumps({"checks": [
+        {"name": "ok", "module": "demo", "argv": [], "expected_exit": "zero",
+         "expected_stdout_json": {"ok": True}},
+        {"name": "bad", "module": "demo", "argv": [], "expected_exit": "zero",
+         "expected_stdout_json": {"ok": False}},
+        {"name": "file", "module": "demo", "argv": [], "expected_exit": "zero",
+         "files_contain": {"report.md": ["Hello"]}},
+        {"name": "json", "module": "demo", "argv": [], "expected_exit": "zero",
+         "json_checks": {"report.json": {"photos": "list"}}},
+        {"name": "file_size", "module": "demo", "argv": [], "expected_exit": "zero",
+         "file_checks": {"report.md": {"min_size": 5, "magic": "Hello"}}},
+    ]}), encoding="utf-8")
+    factory = Factory(intent, tmp_path / "out", FakeClient([]))
+    (factory.workspace / "demo.py").write_text(
+        "import json\nprint(json.dumps({'ok': True}))\n"
+        "open('report.md','w',encoding='utf-8').write('Hello world')\n"
+        "open('report.json','w',encoding='utf-8').write(json.dumps({'photos': []}))\n",
+        encoding="utf-8")
+    results = factory._run_contract_checks()
+    assert results[0]["passed"] is True
+    assert results[1]["passed"] is False
+    assert results[2]["passed"] is True
+    assert results[3]["passed"] is True
+    assert results[4]["passed"] is True
 
 
 def test_pytest_collection_failure_is_classified(tmp_path):
@@ -425,3 +708,90 @@ def test_inventory_marks_unsupported_and_hashes(tmp_path):
     assert paths["concept.md"]["supported"] is True
     assert paths["blob.bin"]["supported"] is False
     assert data["coverage"]["complete"] is False
+
+
+def test_contract_literals_collects_exact_identifiers(tmp_path):
+    intent = tmp_path / "intent"
+    intent.mkdir()
+    (intent / "cli.md").write_text(
+        "Run `py -3.12 -m house_movie validate` first, then `plan` and `assemble`.\n"
+        "Write `shot.json` and `gates.json` into the shot folder.\n"
+        "Accept `--shotlist` and `--allow-gaps`.\n"
+        "A split interior must fail with INTERIOR_CONTIGUOUS and exit 3.\n",
+        encoding="utf-8")
+    literals = contract_literals(intent)
+    assert "house_movie" in literals
+    assert "shot.json" in literals
+    assert "gates.json" in literals
+    assert "--shotlist" in literals
+    assert "--allow-gaps" in literals
+    assert "INTERIOR_CONTIGUOUS" in literals
+    # Prose in backticks is not an identifier.
+    assert not any(" " in token for token in literals)
+
+
+def test_contract_literals_ignores_knowledge_and_skills(tmp_path):
+    intent = tmp_path / "intent"
+    (intent / "knowledge").mkdir(parents=True)
+    (intent / "skills" / "some-skill").mkdir(parents=True)
+    (intent / "spec.md").write_text("Use `wanted_name`.\n", encoding="utf-8")
+    (intent / "knowledge" / "ref.md").write_text("Use `reference_only`.\n",
+                                                 encoding="utf-8")
+    (intent / "skills" / "some-skill" / "SKILL.md").write_text(
+        "Use `skill_only`.\n", encoding="utf-8")
+    literals = contract_literals(intent)
+    assert "wanted_name" in literals
+    assert "reference_only" not in literals
+    assert "skill_only" not in literals
+
+
+def test_missing_literals_is_case_sensitive_and_order_stable():
+    text = "house_movie and shot.json"
+    assert missing_literals(text, ["house_movie", "shot.json"]) == []
+    assert missing_literals(text, ["house_movie", "gates.json"]) == ["gates.json"]
+    assert missing_literals(text, ["House_movie"]) == ["House_movie"]
+
+
+FENCED_TEST = '''```python
+import sys
+
+
+def test_ok():
+    assert sys.version_info.major >= 3
+```'''
+
+
+def test_tests_validator_strips_markdown_fence():
+    payload = {"files": [{"path": "tests/test_x.py", "content": FENCED_TEST}]}
+    from code_factory.pipeline import _tests_valid
+    _tests_valid(payload)
+    # The stored content must be clean code, not still fenced.
+    assert not payload["files"][0]["content"].lstrip().startswith("```")
+    assert "def test_ok" in payload["files"][0]["content"]
+
+
+def test_tests_validator_names_path_and_line_on_syntax_error():
+    payload = {"files": [{"path": "tests/test_bad.py",
+                          "content": "def broken(:\n    pass\n"}]}
+    from code_factory.pipeline import _tests_valid
+    with pytest.raises(FactoryError) as exc:
+        _tests_valid(payload)
+    message = str(exc.value)
+    assert "tests/test_bad.py" in message
+    assert "line 1" in message
+
+
+def test_code_validator_strips_fence_and_parses():
+    payload = {"files": [{"path": "app/mod.py",
+                          "content": "```python\nVALUE = 1\n```"}]}
+    from code_factory.pipeline import _code_valid
+    _code_valid(payload)
+    assert payload["files"][0]["content"].splitlines()[0] == "VALUE = 1"
+
+
+def test_code_validator_rejects_syntax_error_before_writing():
+    payload = {"files": [{"path": "app/mod.py", "content": "def x(:\n pass\n"}]}
+    from code_factory.pipeline import _code_valid
+    with pytest.raises(FactoryError) as exc:
+        _code_valid(payload)
+    assert "app/mod.py" in str(exc.value)

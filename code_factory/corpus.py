@@ -287,13 +287,17 @@ def command_contracts(claims: list[dict]) -> list[dict]:
 
 
 def analyze(intent: Path, *, max_segment_chars: int = 6000,
-            max_segments: int = 5000) -> dict:
+            max_segments: int = 5000,
+            exclude_dirs: tuple[str, ...] = ()) -> dict:
     inv = inventory_mod.build(intent)
     segments: list[dict] = []
     claims: list[dict] = []
     failures: list[dict] = []
     truncated = False
     for item in inv["files"]:
+        rel_parts = Path(item["path"]).parts
+        if exclude_dirs and rel_parts and rel_parts[0] in exclude_dirs:
+            continue
         if not item["supported"]:
             continue
         if len(segments) >= max_segments:
