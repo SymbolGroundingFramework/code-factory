@@ -1,0 +1,335 @@
+{
+  "acceptance_state": {
+    "internal": "not_verified",
+    "owner": "not_granted",
+    "protected": "not_run",
+    "release": "not_accepted"
+  },
+  "contract_checks": [],
+  "intent_root": "C:\\code_factory\\benchmark\\multimedia\\house_tour\\intent",
+  "knowledge": [
+    {
+      "id": "KN-001",
+      "path": "contracts/automation_guide.md",
+      "sha256": "79d61a272dde1e64972b793db776dbf307a9877ca692c43def25be6d587dcfa0"
+    },
+    {
+      "id": "KN-002",
+      "path": "contracts/comfyui.md",
+      "sha256": "64a40c18110a8cad4689ed8de30c07aff51f6c02ae35a72d82b4162472320026"
+    },
+    {
+      "id": "KN-003",
+      "path": "contracts/README.md",
+      "sha256": "20a17b760fdb4ac200da0d919c1076d0fc1cc36c878ee714438ba8caba142685"
+    },
+    {
+      "id": "KN-004",
+      "path": "MANIFEST.md",
+      "sha256": "780cd49f3d873a5f59e715690d807bf397dfcfb6ae75f772649cc9e3157c0f65"
+    },
+    {
+      "id": "KN-005",
+      "path": "notes/README.md",
+      "sha256": "caf5d565069742c53f6c0413fef7e0f933aa173c9b5a553d962d44c93ba205a4"
+    },
+    {
+      "id": "KN-006",
+      "path": "notes/workflow_details.md",
+      "sha256": "0085f0235016ef9291fa0e50f0efc9fc6ac167acdb98e203acca18797327aa85"
+    },
+    {
+      "id": "KN-007",
+      "path": "README.md",
+      "sha256": "ab408c9eca613291867c0128826e47b75242165bdd56901c9128b66a77bbadb0"
+    },
+    {
+      "id": "KN-008",
+      "path": "references/blender_studio.md",
+      "sha256": "a001bafabed8c366f9503612407af2c41b6651a9e654ef8ed63922a11a7a2cb1"
+    },
+    {
+      "id": "KN-009",
+      "path": "references/exterior_cookbook.md",
+      "sha256": "5c24684f84972ef873ed9ebb27cb36c3f3c6aa23ef2f3c24e8ad58bb0ab5ebfe"
+    },
+    {
+      "id": "KN-010",
+      "path": "references/two_stage_pipeline.md",
+      "sha256": "e90e4614c43b8336b96c9114d537bc67815e2870e3f7d709f6c5b8c6848425f5"
+    },
+    {
+      "id": "KN-011",
+      "path": "references/video_knowledge.md",
+      "sha256": "de79c705ba94b167954e6b0724f3f9296ba5fe53f5d2625e7a9552961c2f2d59"
+    },
+    {
+      "id": "KN-012",
+      "path": "STARTUP.md",
+      "sha256": "a8219f1541aa77cbc63ce5233991e1844ee41a99bf35dbc62a69d232d1c4b2ea"
+    },
+    {
+      "id": "KN-013",
+      "path": "tools/job_forensics.py",
+      "sha256": "d97eeb8002eebc6807336f209b556015724332a47ec1a86b3b936388aaec3394"
+    },
+    {
+      "id": "KN-014",
+      "path": "tools/submit_comfy.py",
+      "sha256": "1297b854e4498d6ef3a8d3afefae8fbbcc2583d35c87db1cd50bc10bed856032"
+    },
+    {
+      "id": "KN-015",
+      "path": "workflows/depth_to_video_ltx_2_0.json",
+      "sha256": "c370d4ea6614f46577bc3076754b4d67334d9e1f0be04404ae563248ea2d617e"
+    },
+    {
+      "id": "KN-016",
+      "path": "workflows/NOTES_ltx_conversion.md",
+      "sha256": "102827b95f68c8f05c6cb99b0a64c7f09c5b28b2852dede0da3c8a9786243366"
+    },
+    {
+      "id": "KN-017",
+      "path": "workflows/video_ltx23_i2v.json",
+      "sha256": "fbd47106eee2fc551ea3ac8b671544093c3c098a29b5afd1be0558aae677a633"
+    }
+  ],
+  "out_root": "C:\\code_factory\\benchmark\\multimedia\\house_tour\\out8",
+  "scope": null,
+  "scope_violations": [],
+  "stage_status": {
+    "functional": "done",
+    "gap_analysis": "done",
+    "gap_analysis_final": "done",
+    "inventory": "done",
+    "nas": "done",
+    "plan": "done",
+    "plan_revision": "done",
+    "technical": "done",
+    "tests:T1": "done",
+    "verification": "done"
+  },
+  "status": "failed",
+  "test_runs": [
+    {
+      "at_utc": "2026-12-06T20:05:13Z",
+      "exit_code": 1,
+      "kind": "tests",
+      "stderr": "",
+      "stdout": "...................................FFFFFFF..FF...............            [100%]\n================================== FAILURES ===================================\n______________ test_end_to_end_exit_zero_and_all_outputs_present ______________\n\ntmp_path = WindowsPath('C:/Users/James Lee Stakelum/AppData/Local/Temp/pytest-of-James Lee Stakelum/pytest-11178/test_end_to_end_exit_zero_and_0')\n\n    def test_end_to_end_exit_zero_and_all_outputs_present(tmp_path):\n        proc, _photos, _house, out_dir = _run_success(tmp_path)\n>       assert proc.returncode == 0, proc.stderr\nE       AssertionError: Traceback (most recent call last):\nE           File \"<frozen runpy>\", line 198, in _run_module_as_main\nE           File \"<frozen runpy>\", line 88, in _run_code\nE           File \"C:\\code_factory\\benchmark\\multimedia\\house_tour\\out8\\workspace\\housetour\\__main__.py\", line 9, in <module>\nE             sys.exit(main())\nE                      ^^^^^^\nE           File \"C:\\code_factory\\benchmark\\multimedia\\house_tour\\out8\\workspace\\housetour\\cli.py\", line 84, in main\nE             returncode = run_blender(blender_argv)\nE                          ^^^^^^^^^^^^^^^^^^^^^^^^^\nE           File \"C:\\code_factory\\benchmark\\multimedia\\house_tour\\out8\\workspace\\housetour\\blender.py\", line 26, in run_blender\nE             completed = subprocess.run(argv, check=False)\nE                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE           File \"C:\\Python312\\Lib\\subprocess.py\", line 550, in run\nE             with Popen(*popenargs, **kwargs) as process:\nE                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE           File \"C:\\Python312\\Lib\\subprocess.py\", line 1028, in __init__\nE             self._execute_child(args, executable, preexec_fn, close_fds,\nE           File \"C:\\Python312\\Lib\\subprocess.py\", line 1540, in _execute_child\nE             hp, ht, pid, tid = _winapi.CreateProcess(executable, args,\nE                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE         FileNotFoundError: [WinError 2] The system cannot find the file specified\nE         \nE       assert 1 == 0\nE        +  where 1 = CompletedProcess(args=['C:\\\\Python312\\\\python.exe', '-m', 'housetour', '--photos', 'C:\\\\Users\\\\James Lee Stakelum\\\\App... ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\nFileNotFoundError: [WinError 2] The system cannot find the file specified\\n').returncode\n\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:67: AssertionError\n_______________________ test_manifest_schema_and_order ________________________\n\ntmp_path = WindowsPath('C:/Users/James Lee Stakelum/AppData/Local/Temp/pytest-of-James Lee Stakelum/pytest-11178/test_manifest_schema_and_order0')\n\n    def test_manifest_schema_and_order(tmp_path):\n        proc, _photos, _house, out_dir = _run_success(tmp_path)\n>       assert proc.returncode == 0, proc.stderr\nE       AssertionError: Traceback (most recent call last):\nE           File \"<frozen runpy>\", line 198, in _run_module_as_main\nE           File \"<frozen runpy>\", line 88, in _run_code\nE           File \"C:\\code_factory\\benchmark\\multimedia\\house_tour\\out8\\workspace\\housetour\\__main__.py\", line 9, in <module>\nE             sys.exit(main())\nE                      ^^^^^^\nE           File \"C:\\code_factory\\benchmark\\multimedia\\house_tour\\out8\\workspace\\housetour\\cli.py\", line 84, in main\nE             returncode = run_blender(blender_argv)\nE                          ^^^^^^^^^^^^^^^^^^^^^^^^^\nE           File \"C:\\code_factory\\benchmark\\multimedia\\house_tour\\out8\\workspace\\housetour\\blender.py\", line 26, in run_blender\nE             completed = subprocess.run(argv, check=False)\nE                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE           File \"C:\\Python312\\Lib\\subprocess.py\", line 550, in run\nE             with Popen(*popenargs, **kwargs) as process:\nE                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE           File \"C:\\Python312\\Lib\\subprocess.py\", line 1028, in __init__\nE             self._execute_child(args, executable, preexec_fn, close_fds,\nE           File \"C:\\Python312\\Lib\\subprocess.py\", line 1540, in _execute_child\nE             hp, ht, pid, tid = _winapi.CreateProcess(executable, args,\nE                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE         FileNotFoundError: [WinError 2] The system cannot find the file specified\nE         \nE       assert 1 == 0\nE        +  where 1 = CompletedProcess(args=['C:\\\\Python312\\\\python.exe', '-m', 'housetour', '--photos', 'C:\\\\Users\\\\James Lee Stakelum\\\\App... ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\nFileNotFoundError: [WinError 2] The system cannot find the file specified\\n').returncode\n\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:80: AssertionError\n________________ test_build_json_schema_and_frames_match_stub _________________\n\ntmp_path = WindowsPath('C:/Users/James Lee Stakelum/AppData/Local/Temp/pytest-of-James Lee Stakelum/pytest-11178/test_build_json_schema_and_fra0')\n\n    def test_build_json_schema_and_frames_match_stub(tmp_path):\n        proc, _photos, _house, out_dir = _run_success(tmp_path)\n>       assert proc.returncode == 0, proc.stderr\nE       AssertionError: Traceback (most recent call last):\nE           File \"<frozen runpy>\", line 198, in _run_module_as_main\nE           File \"<frozen runpy>\", line 88, in _run_code\nE           File \"C:\\code_factory\\benchmark\\multimedia\\house_tour\\out8\\workspace\\housetour\\__main__.py\", line 9, in <module>\nE             sys.exit(main())\nE                      ^^^^^^\nE           File \"C:\\code_factory\\benchmark\\multimedia\\house_tour\\out8\\workspace\\housetour\\cli.py\", line 84, in main\nE             returncode = run_blender(blender_argv)\nE                          ^^^^^^^^^^^^^^^^^^^^^^^^^\nE           File \"C:\\code_factory\\benchmark\\multimedia\\house_tour\\out8\\workspace\\housetour\\blender.py\", line 26, in run_blender\nE             completed = subprocess.run(argv, check=False)\nE                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE           File \"C:\\Python312\\Lib\\subprocess.py\", line 550, in run\nE             with Popen(*popenargs, **kwargs) as process:\nE                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE           File \"C:\\Python312\\Lib\\subprocess.py\", line 1028, in __init__\nE             self._execute_child(args, executable, preexec_fn, close_fds,\nE           File \"C:\\Python312\\Lib\\subprocess.py\", line 1540, in _execute_child\nE             hp, ht, pid, tid = _winapi.CreateProcess(executable, args,\nE                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE         FileNotFoundError: [WinError 2] The system cannot find the file specified\nE         \nE       assert 1 == 0\nE        +  where 1 = CompletedProcess(args=['C:\\\\Python312\\\\python.exe', '-m', 'housetour', '--photos', 'C:\\\\Users\\\\James Lee Stakelum\\\\App... ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\nFileNotFoundError: [WinError 2] The system cannot find the file specified\\n').returncode\n\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:103: AssertionError\n________________________ test_blender_argv_tail_exact _________________________\n\ntmp_path = WindowsPath('C:/Users/James Lee Stakelum/AppData/Local/Temp/pytest-of-James Lee Stakelum/pytest-11178/test_blender_argv_tail_exact0')\n\n    def test_blender_argv_tail_exact(tmp_path):\n        proc, _photos, _house, out_dir = _run_success(tmp_path)\n>       assert proc.returncode == 0, proc.stderr\nE       AssertionError: Traceback (most recent call last):\nE           File \"<frozen runpy>\", line 198, in _run_module_as_main\nE           File \"<frozen runpy>\", line 88, in _run_code\nE           File \"C:\\code_factory\\benchmark\\multimedia\\house_tour\\out8\\workspace\\housetour\\__main__.py\", line 9, in <module>\nE             sys.exit(main())\nE                      ^^^^^^\nE           File \"C:\\code_factory\\benchmark\\multimedia\\house_tour\\out8\\workspace\\housetour\\cli.py\", line 84, in main\nE             returncode = run_blender(blender_argv)\nE                          ^^^^^^^^^^^^^^^^^^^^^^^^^\nE           File \"C:\\code_factory\\benchmark\\multimedia\\house_tour\\out8\\workspace\\housetour\\blender.py\", line 26, in run_blender\nE             completed = subprocess.run(argv, check=False)\nE                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE           File \"C:\\Python312\\Lib\\subprocess.py\", line 550, in run\nE             with Popen(*popenargs, **kwargs) as process:\nE                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE           File \"C:\\Python312\\Lib\\subprocess.py\", line 1028, in __init__\nE             self._execute_child(args, executable, preexec_fn, close_fds,\nE           File \"C:\\Python312\\Lib\\subprocess.py\", line 1540, in _execute_child\nE             hp, ht, pid, tid = _winapi.CreateProcess(executable, args,\nE                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE         FileNotFoundError: [WinError 2] The system cannot find the file specified\nE         \nE       assert 1 == 0\nE        +  where 1 = CompletedProcess(args=['C:\\\\Python312\\\\python.exe', '-m', 'housetour', '--photos', 'C:\\\\Users\\\\James Lee Stakelum\\\\App... ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\nFileNotFoundError: [WinError 2] The system cannot find the file specified\\n').returncode\n\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:118: AssertionError\n____________ test_scene_py_is_valid_python_with_required_literals _____________\n\ntmp_path = WindowsPath('C:/Users/James Lee Stakelum/AppData/Local/Temp/pytest-of-James Lee Stakelum/pytest-11178/test_scene_py_is_valid_python_0')\n\n    def test_scene_py_is_valid_python_with_required_literals(tmp_path):\n        proc, _photos, _house, out_dir = _run_success(tmp_path)\n>       assert proc.returncode == 0, proc.stderr\nE       AssertionError: Traceback (most recent call last):\nE           File \"<frozen runpy>\", line 198, in _run_module_as_main\nE           File \"<frozen runpy>\", line 88, in _run_code\nE           File \"C:\\code_factory\\benchmark\\multimedia\\house_tour\\out8\\workspace\\housetour\\__main__.py\", line 9, in <module>\nE             sys.exit(main())\nE                      ^^^^^^\nE           File \"C:\\code_factory\\benchmark\\multimedia\\house_tour\\out8\\workspace\\housetour\\cli.py\", line 84, in main\nE             returncode = run_blender(blender_argv)\nE                          ^^^^^^^^^^^^^^^^^^^^^^^^^\nE           File \"C:\\code_factory\\benchmark\\multimedia\\house_tour\\out8\\workspace\\housetour\\blender.py\", line 26, in run_blender\nE             completed = subprocess.run(argv, check=False)\nE                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE           File \"C:\\Python312\\Lib\\subprocess.py\", line 550, in run\nE             with Popen(*popenargs, **kwargs) as process:\nE                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE           File \"C:\\Python312\\Lib\\subprocess.py\", line 1028, in __init__\nE             self._execute_child(args, executable, preexec_fn, close_fds,\nE           File \"C:\\Python312\\Lib\\subprocess.py\", line 1540, in _execute_child\nE             hp, ht, pid, tid = _winapi.CreateProcess(executable, args,\nE                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE         FileNotFoundError: [WinError 2] The system cannot find the file specified\nE         \nE       assert 1 == 0\nE        +  where 1 = CompletedProcess(args=['C:\\\\Python312\\\\python.exe', '-m', 'housetour', '--photos', 'C:\\\\Users\\\\James Lee Stakelum\\\\App... ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\nFileNotFoundError: [WinError 2] The system cannot find the file specified\\n').returncode\n\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:137: AssertionError\n___________________ test_scene_py_deterministic_across_runs ___________________\n\ntmp_path = WindowsPath('C:/Users/James Lee Stakelum/AppData/Local/Temp/pytest-of-James Lee Stakelum/pytest-11178/test_scene_py_deterministic_ac0')\n\n    def test_scene_py_deterministic_across_runs(tmp_path):\n>       proc1, _p1, _h1, out1 = _run_success(tmp_path / \"a\")\n                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:151: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:52: in _run_success\n    photos_dir, house, out_dir = _make_fixture(tmp_path, photos=photos)\n                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:40: in _make_fixture\n    photos_dir.mkdir()\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\n\nself = WindowsPath('C:/Users/James Lee Stakelum/AppData/Local/Temp/pytest-of-James Lee Stakelum/pytest-11178/test_scene_py_deterministic_ac0/a/photos')\nmode = 511, parents = False, exist_ok = False\n\n    def mkdir(self, mode=0o777, parents=False, exist_ok=False):\n        \"\"\"\n        Create a new directory at this given path.\n        \"\"\"\n        try:\n>           os.mkdir(self, mode)\nE           FileNotFoundError: [WinError 3] The system cannot find the path specified: 'C:\\\\Users\\\\James Lee Stakelum\\\\AppData\\\\Local\\\\Temp\\\\pytest-of-James Lee Stakelum\\\\pytest-11178\\\\test_scene_py_deterministic_ac0\\\\a\\\\photos'\n\nC:\\Python312\\Lib\\pathlib.py:1311: FileNotFoundError\n_____________________ test_report_md_nonempty_on_success ______________________\n\ntmp_path = WindowsPath('C:/Users/James Lee Stakelum/AppData/Local/Temp/pytest-of-James Lee Stakelum/pytest-11178/test_report_md_nonempty_on_suc0')\n\n    def test_report_md_nonempty_on_success(tmp_path):\n        proc, _photos, _house, out_dir = _run_success(tmp_path)\n>       assert proc.returncode == 0, proc.stderr\nE       AssertionError: Traceback (most recent call last):\nE           File \"<frozen runpy>\", line 198, in _run_module_as_main\nE           File \"<frozen runpy>\", line 88, in _run_code\nE           File \"C:\\code_factory\\benchmark\\multimedia\\house_tour\\out8\\workspace\\housetour\\__main__.py\", line 9, in <module>\nE             sys.exit(main())\nE                      ^^^^^^\nE           File \"C:\\code_factory\\benchmark\\multimedia\\house_tour\\out8\\workspace\\housetour\\cli.py\", line 84, in main\nE             returncode = run_blender(blender_argv)\nE                          ^^^^^^^^^^^^^^^^^^^^^^^^^\nE           File \"C:\\code_factory\\benchmark\\multimedia\\house_tour\\out8\\workspace\\housetour\\blender.py\", line 26, in run_blender\nE             completed = subprocess.run(argv, check=False)\nE                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE           File \"C:\\Python312\\Lib\\subprocess.py\", line 550, in run\nE             with Popen(*popenargs, **kwargs) as process:\nE                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE           File \"C:\\Python312\\Lib\\subprocess.py\", line 1028, in __init__\nE             self._execute_child(args, executable, preexec_fn, close_fds,\nE           File \"C:\\Python312\\Lib\\subprocess.py\", line 1540, in _execute_child\nE             hp, ht, pid, tid = _winapi.CreateProcess(executable, args,\nE                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE         FileNotFoundError: [WinError 2] The system cannot find the file specified\nE         \nE       assert 1 == 0\nE        +  where 1 = CompletedProcess(args=['C:\\\\Python312\\\\python.exe', '-m', 'housetour', '--photos', 'C:\\\\Users\\\\James Lee Stakelum\\\\App... ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\nFileNotFoundError: [WinError 2] The system cannot find the file specified\\n').returncode\n\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:160: AssertionError\n_____________________ test_blender_nonzero_exit_maps_to_4 _____________________\n\ntmp_path = WindowsPath('C:/Users/James Lee Stakelum/AppData/Local/Temp/pytest-of-James Lee Stakelum/pytest-11178/test_blender_nonzero_exit_maps0')\n\n    def test_blender_nonzero_exit_maps_to_4(tmp_path):\n        proc, _photos, _house, _out_dir = _run_success(\n            tmp_path, env_extra={\"FAKE_BLENDER_EXIT\": \"7\"}\n        )\n>       assert proc.returncode == 4, proc.stderr\nE       AssertionError: Traceback (most recent call last):\nE           File \"<frozen runpy>\", line 198, in _run_module_as_main\nE           File \"<frozen runpy>\", line 88, in _run_code\nE           File \"C:\\code_factory\\benchmark\\multimedia\\house_tour\\out8\\workspace\\housetour\\__main__.py\", line 9, in <module>\nE             sys.exit(main())\nE                      ^^^^^^\nE           File \"C:\\code_factory\\benchmark\\multimedia\\house_tour\\out8\\workspace\\housetour\\cli.py\", line 84, in main\nE             returncode = run_blender(blender_argv)\nE                          ^^^^^^^^^^^^^^^^^^^^^^^^^\nE           File \"C:\\code_factory\\benchmark\\multimedia\\house_tour\\out8\\workspace\\housetour\\blender.py\", line 26, in run_blender\nE             completed = subprocess.run(argv, check=False)\nE                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE           File \"C:\\Python312\\Lib\\subprocess.py\", line 550, in run\nE             with Popen(*popenargs, **kwargs) as process:\nE                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE           File \"C:\\Python312\\Lib\\subprocess.py\", line 1028, in __init__\nE             self._execute_child(args, executable, preexec_fn, close_fds,\nE           File \"C:\\Python312\\Lib\\subprocess.py\", line 1540, in _execute_child\nE             hp, ht, pid, tid = _winapi.CreateProcess(executable, args,\nE                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE         FileNotFoundError: [WinError 2] The system cannot find the file specified\nE         \nE       assert 1 == 4\nE        +  where 1 = CompletedProcess(args=['C:\\\\Python312\\\\python.exe', '-m', 'housetour', '--photos', 'C:\\\\Users\\\\James Lee Stakelum\\\\App... ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\nFileNotFoundError: [WinError 2] The system cannot find the file specified\\n').returncode\n\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:206: AssertionError\n_______________________ test_missing_artifact_maps_to_4 _______________________\n\ntmp_path = WindowsPath('C:/Users/James Lee Stakelum/AppData/Local/Temp/pytest-of-James Lee Stakelum/pytest-11178/test_missing_artifact_maps_to_0')\n\n    def test_missing_artifact_maps_to_4(tmp_path):\n        proc, _photos, _house, _out_dir = _run_success(\n            tmp_path, env_extra={\"FAKE_BLENDER_OMIT\": \"tour.mp4\"}\n        )\n>       assert proc.returncode == 4, proc.stderr\nE       AssertionError: Traceback (most recent call last):\nE           File \"<frozen runpy>\", line 198, in _run_module_as_main\nE           File \"<frozen runpy>\", line 88, in _run_code\nE           File \"C:\\code_factory\\benchmark\\multimedia\\house_tour\\out8\\workspace\\housetour\\__main__.py\", line 9, in <module>\nE             sys.exit(main())\nE                      ^^^^^^\nE           File \"C:\\code_factory\\benchmark\\multimedia\\house_tour\\out8\\workspace\\housetour\\cli.py\", line 84, in main\nE             returncode = run_blender(blender_argv)\nE                          ^^^^^^^^^^^^^^^^^^^^^^^^^\nE           File \"C:\\code_factory\\benchmark\\multimedia\\house_tour\\out8\\workspace\\housetour\\blender.py\", line 26, in run_blender\nE             completed = subprocess.run(argv, check=False)\nE                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE           File \"C:\\Python312\\Lib\\subprocess.py\", line 550, in run\nE             with Popen(*popenargs, **kwargs) as process:\nE                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE           File \"C:\\Python312\\Lib\\subprocess.py\", line 1028, in __init__\nE             self._execute_child(args, executable, preexec_fn, close_fds,\nE           File \"C:\\Python312\\Lib\\subprocess.py\", line 1540, in _execute_child\nE             hp, ht, pid, tid = _winapi.CreateProcess(executable, args,\nE                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE         FileNotFoundError: [WinError 2] The system cannot find the file specified\nE         \nE       assert 1 == 4\nE        +  where 1 = CompletedProcess(args=['C:\\\\Python312\\\\python.exe', '-m', 'housetour', '--photos', 'C:\\\\Users\\\\James Lee Stakelum\\\\App... ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\nFileNotFoundError: [WinError 2] The system cannot find the file specified\\n').returncode\n\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:214: AssertionError\n=========================== short test summary info ===========================\nFAILED tests/T1/tests/T1/test_cli_fake_blender.py::test_end_to_end_exit_zero_and_all_outputs_present\nFAILED tests/T1/tests/T1/test_cli_fake_blender.py::test_manifest_schema_and_order\nFAILED tests/T1/tests/T1/test_cli_fake_blender.py::test_build_json_schema_and_frames_match_stub\nFAILED tests/T1/tests/T1/test_cli_fake_blender.py::test_blender_argv_tail_exact\nFAILED tests/T1/tests/T1/test_cli_fake_blender.py::test_scene_py_is_valid_python_with_required_literals\nFAILED tests/T1/tests/T1/test_cli_fake_blender.py::test_scene_py_deterministic_across_runs\nFAILED tests/T1/tests/T1/test_cli_fake_blender.py::test_report_md_nonempty_on_success\nFAILED tests/T1/tests/T1/test_cli_fake_blender.py::test_blender_nonzero_exit_maps_to_4\nFAILED tests/T1/tests/T1/test_cli_fake_blender.py::test_missing_artifact_maps_to_4\n9 failed, 52 passed in 1.21s\n",
+      "timed_out": false
+    },
+    {
+      "at_utc": "2026-12-06T20:05:20Z",
+      "exit_code": 1,
+      "kind": "tests",
+      "stderr": "",
+      "stdout": "...................................FFFFFFF...................            [100%]\n================================== FAILURES ===================================\n______________ test_end_to_end_exit_zero_and_all_outputs_present ______________\n\ntmp_path = WindowsPath('C:/Users/James Lee Stakelum/AppData/Local/Temp/pytest-of-James Lee Stakelum/pytest-11179/test_end_to_end_exit_zero_and_0')\n\n    def test_end_to_end_exit_zero_and_all_outputs_present(tmp_path):\n        proc, _photos, _house, out_dir = _run_success(tmp_path)\n>       assert proc.returncode == 0, proc.stderr\nE       AssertionError: housetour: Blender invocation failed with exit code 1\nE         \nE       assert 4 == 0\nE        +  where 4 = CompletedProcess(args=['C:\\\\Python312\\\\python.exe', '-m', 'housetour', '--photos', 'C:\\\\Users\\\\James Lee Stakelum\\\\App...ests\\\\T1\\\\fake_blender.py'], returncode=4, stdout='', stderr='housetour: Blender invocation failed with exit code 1\\n').returncode\n\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:67: AssertionError\n_______________________ test_manifest_schema_and_order ________________________\n\ntmp_path = WindowsPath('C:/Users/James Lee Stakelum/AppData/Local/Temp/pytest-of-James Lee Stakelum/pytest-11179/test_manifest_schema_and_order0')\n\n    def test_manifest_schema_and_order(tmp_path):\n        proc, _photos, _house, out_dir = _run_success(tmp_path)\n>       assert proc.returncode == 0, proc.stderr\nE       AssertionError: housetour: Blender invocation failed with exit code 1\nE         \nE       assert 4 == 0\nE        +  where 4 = CompletedProcess(args=['C:\\\\Python312\\\\python.exe', '-m', 'housetour', '--photos', 'C:\\\\Users\\\\James Lee Stakelum\\\\App...ests\\\\T1\\\\fake_blender.py'], returncode=4, stdout='', stderr='housetour: Blender invocation failed with exit code 1\\n').returncode\n\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:80: AssertionError\n________________ test_build_json_schema_and_frames_match_stub _________________\n\ntmp_path = WindowsPath('C:/Users/James Lee Stakelum/AppData/Local/Temp/pytest-of-James Lee Stakelum/pytest-11179/test_build_json_schema_and_fra0')\n\n    def test_build_json_schema_and_frames_match_stub(tmp_path):\n        proc, _photos, _house, out_dir = _run_success(tmp_path)\n>       assert proc.returncode == 0, proc.stderr\nE       AssertionError: housetour: Blender invocation failed with exit code 1\nE         \nE       assert 4 == 0\nE        +  where 4 = CompletedProcess(args=['C:\\\\Python312\\\\python.exe', '-m', 'housetour', '--photos', 'C:\\\\Users\\\\James Lee Stakelum\\\\App...ests\\\\T1\\\\fake_blender.py'], returncode=4, stdout='', stderr='housetour: Blender invocation failed with exit code 1\\n').returncode\n\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:103: AssertionError\n________________________ test_blender_argv_tail_exact _________________________\n\ntmp_path = WindowsPath('C:/Users/James Lee Stakelum/AppData/Local/Temp/pytest-of-James Lee Stakelum/pytest-11179/test_blender_argv_tail_exact0')\n\n    def test_blender_argv_tail_exact(tmp_path):\n        proc, _photos, _house, out_dir = _run_success(tmp_path)\n>       assert proc.returncode == 0, proc.stderr\nE       AssertionError: housetour: Blender invocation failed with exit code 1\nE         \nE       assert 4 == 0\nE        +  where 4 = CompletedProcess(args=['C:\\\\Python312\\\\python.exe', '-m', 'housetour', '--photos', 'C:\\\\Users\\\\James Lee Stakelum\\\\App...ests\\\\T1\\\\fake_blender.py'], returncode=4, stdout='', stderr='housetour: Blender invocation failed with exit code 1\\n').returncode\n\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:118: AssertionError\n____________ test_scene_py_is_valid_python_with_required_literals _____________\n\ntmp_path = WindowsPath('C:/Users/James Lee Stakelum/AppData/Local/Temp/pytest-of-James Lee Stakelum/pytest-11179/test_scene_py_is_valid_python_0')\n\n    def test_scene_py_is_valid_python_with_required_literals(tmp_path):\n        proc, _photos, _house, out_dir = _run_success(tmp_path)\n>       assert proc.returncode == 0, proc.stderr\nE       AssertionError: housetour: Blender invocation failed with exit code 1\nE         \nE       assert 4 == 0\nE        +  where 4 = CompletedProcess(args=['C:\\\\Python312\\\\python.exe', '-m', 'housetour', '--photos', 'C:\\\\Users\\\\James Lee Stakelum\\\\App...ests\\\\T1\\\\fake_blender.py'], returncode=4, stdout='', stderr='housetour: Blender invocation failed with exit code 1\\n').returncode\n\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:137: AssertionError\n___________________ test_scene_py_deterministic_across_runs ___________________\n\ntmp_path = WindowsPath('C:/Users/James Lee Stakelum/AppData/Local/Temp/pytest-of-James Lee Stakelum/pytest-11179/test_scene_py_deterministic_ac0')\n\n    def test_scene_py_deterministic_across_runs(tmp_path):\n>       proc1, _p1, _h1, out1 = _run_success(tmp_path / \"a\")\n                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:151: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:52: in _run_success\n    photos_dir, house, out_dir = _make_fixture(tmp_path, photos=photos)\n                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:40: in _make_fixture\n    photos_dir.mkdir()\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\n\nself = WindowsPath('C:/Users/James Lee Stakelum/AppData/Local/Temp/pytest-of-James Lee Stakelum/pytest-11179/test_scene_py_deterministic_ac0/a/photos')\nmode = 511, parents = False, exist_ok = False\n\n    def mkdir(self, mode=0o777, parents=False, exist_ok=False):\n        \"\"\"\n        Create a new directory at this given path.\n        \"\"\"\n        try:\n>           os.mkdir(self, mode)\nE           FileNotFoundError: [WinError 3] The system cannot find the path specified: 'C:\\\\Users\\\\James Lee Stakelum\\\\AppData\\\\Local\\\\Temp\\\\pytest-of-James Lee Stakelum\\\\pytest-11179\\\\test_scene_py_deterministic_ac0\\\\a\\\\photos'\n\nC:\\Python312\\Lib\\pathlib.py:1311: FileNotFoundError\n_____________________ test_report_md_nonempty_on_success ______________________\n\ntmp_path = WindowsPath('C:/Users/James Lee Stakelum/AppData/Local/Temp/pytest-of-James Lee Stakelum/pytest-11179/test_report_md_nonempty_on_suc0')\n\n    def test_report_md_nonempty_on_success(tmp_path):\n        proc, _photos, _house, out_dir = _run_success(tmp_path)\n>       assert proc.returncode == 0, proc.stderr\nE       AssertionError: housetour: Blender invocation failed with exit code 1\nE         \nE       assert 4 == 0\nE        +  where 4 = CompletedProcess(args=['C:\\\\Python312\\\\python.exe', '-m', 'housetour', '--photos', 'C:\\\\Users\\\\James Lee Stakelum\\\\App...ests\\\\T1\\\\fake_blender.py'], returncode=4, stdout='', stderr='housetour: Blender invocation failed with exit code 1\\n').returncode\n\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:160: AssertionError\n=========================== short test summary info ===========================\nFAILED tests/T1/tests/T1/test_cli_fake_blender.py::test_end_to_end_exit_zero_and_all_outputs_present\nFAILED tests/T1/tests/T1/test_cli_fake_blender.py::test_manifest_schema_and_order\nFAILED tests/T1/tests/T1/test_cli_fake_blender.py::test_build_json_schema_and_frames_match_stub\nFAILED tests/T1/tests/T1/test_cli_fake_blender.py::test_blender_argv_tail_exact\nFAILED tests/T1/tests/T1/test_cli_fake_blender.py::test_scene_py_is_valid_python_with_required_literals\nFAILED tests/T1/tests/T1/test_cli_fake_blender.py::test_scene_py_deterministic_across_runs\nFAILED tests/T1/tests/T1/test_cli_fake_blender.py::test_report_md_nonempty_on_success\n7 failed, 54 passed in 1.15s\n",
+      "timed_out": false
+    },
+    {
+      "at_utc": "2026-12-06T20:05:31Z",
+      "exit_code": 1,
+      "kind": "tests",
+      "stderr": "",
+      "stdout": "...................................FFFFFFF...................            [100%]\n================================== FAILURES ===================================\n______________ test_end_to_end_exit_zero_and_all_outputs_present ______________\n\ntmp_path = WindowsPath('C:/Users/James Lee Stakelum/AppData/Local/Temp/pytest-of-James Lee Stakelum/pytest-11180/test_end_to_end_exit_zero_and_0')\n\n    def test_end_to_end_exit_zero_and_all_outputs_present(tmp_path):\n        proc, _photos, _house, out_dir = _run_success(tmp_path)\n>       assert proc.returncode == 0, proc.stderr\nE       AssertionError: housetour: Blender invocation failed with exit code 1\nE         \nE       assert 4 == 0\nE        +  where 4 = CompletedProcess(args=['C:\\\\Python312\\\\python.exe', '-m', 'housetour', '--photos', 'C:\\\\Users\\\\James Lee Stakelum\\\\App...ests\\\\T1\\\\fake_blender.py'], returncode=4, stdout='', stderr='housetour: Blender invocation failed with exit code 1\\n').returncode\n\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:67: AssertionError\n_______________________ test_manifest_schema_and_order ________________________\n\ntmp_path = WindowsPath('C:/Users/James Lee Stakelum/AppData/Local/Temp/pytest-of-James Lee Stakelum/pytest-11180/test_manifest_schema_and_order0')\n\n    def test_manifest_schema_and_order(tmp_path):\n        proc, _photos, _house, out_dir = _run_success(tmp_path)\n>       assert proc.returncode == 0, proc.stderr\nE       AssertionError: housetour: Blender invocation failed with exit code 1\nE         \nE       assert 4 == 0\nE        +  where 4 = CompletedProcess(args=['C:\\\\Python312\\\\python.exe', '-m', 'housetour', '--photos', 'C:\\\\Users\\\\James Lee Stakelum\\\\App...ests\\\\T1\\\\fake_blender.py'], returncode=4, stdout='', stderr='housetour: Blender invocation failed with exit code 1\\n').returncode\n\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:80: AssertionError\n________________ test_build_json_schema_and_frames_match_stub _________________\n\ntmp_path = WindowsPath('C:/Users/James Lee Stakelum/AppData/Local/Temp/pytest-of-James Lee Stakelum/pytest-11180/test_build_json_schema_and_fra0')\n\n    def test_build_json_schema_and_frames_match_stub(tmp_path):\n        proc, _photos, _house, out_dir = _run_success(tmp_path)\n>       assert proc.returncode == 0, proc.stderr\nE       AssertionError: housetour: Blender invocation failed with exit code 1\nE         \nE       assert 4 == 0\nE        +  where 4 = CompletedProcess(args=['C:\\\\Python312\\\\python.exe', '-m', 'housetour', '--photos', 'C:\\\\Users\\\\James Lee Stakelum\\\\App...ests\\\\T1\\\\fake_blender.py'], returncode=4, stdout='', stderr='housetour: Blender invocation failed with exit code 1\\n').returncode\n\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:103: AssertionError\n________________________ test_blender_argv_tail_exact _________________________\n\ntmp_path = WindowsPath('C:/Users/James Lee Stakelum/AppData/Local/Temp/pytest-of-James Lee Stakelum/pytest-11180/test_blender_argv_tail_exact0')\n\n    def test_blender_argv_tail_exact(tmp_path):\n        proc, _photos, _house, out_dir = _run_success(tmp_path)\n>       assert proc.returncode == 0, proc.stderr\nE       AssertionError: housetour: Blender invocation failed with exit code 1\nE         \nE       assert 4 == 0\nE        +  where 4 = CompletedProcess(args=['C:\\\\Python312\\\\python.exe', '-m', 'housetour', '--photos', 'C:\\\\Users\\\\James Lee Stakelum\\\\App...ests\\\\T1\\\\fake_blender.py'], returncode=4, stdout='', stderr='housetour: Blender invocation failed with exit code 1\\n').returncode\n\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:118: AssertionError\n____________ test_scene_py_is_valid_python_with_required_literals _____________\n\ntmp_path = WindowsPath('C:/Users/James Lee Stakelum/AppData/Local/Temp/pytest-of-James Lee Stakelum/pytest-11180/test_scene_py_is_valid_python_0')\n\n    def test_scene_py_is_valid_python_with_required_literals(tmp_path):\n        proc, _photos, _house, out_dir = _run_success(tmp_path)\n>       assert proc.returncode == 0, proc.stderr\nE       AssertionError: housetour: Blender invocation failed with exit code 1\nE         \nE       assert 4 == 0\nE        +  where 4 = CompletedProcess(args=['C:\\\\Python312\\\\python.exe', '-m', 'housetour', '--photos', 'C:\\\\Users\\\\James Lee Stakelum\\\\App...ests\\\\T1\\\\fake_blender.py'], returncode=4, stdout='', stderr='housetour: Blender invocation failed with exit code 1\\n').returncode\n\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:137: AssertionError\n___________________ test_scene_py_deterministic_across_runs ___________________\n\ntmp_path = WindowsPath('C:/Users/James Lee Stakelum/AppData/Local/Temp/pytest-of-James Lee Stakelum/pytest-11180/test_scene_py_deterministic_ac0')\n\n    def test_scene_py_deterministic_across_runs(tmp_path):\n>       proc1, _p1, _h1, out1 = _run_success(tmp_path / \"a\")\n                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:151: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:52: in _run_success\n    photos_dir, house, out_dir = _make_fixture(tmp_path, photos=photos)\n                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:40: in _make_fixture\n    photos_dir.mkdir()\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\n\nself = WindowsPath('C:/Users/James Lee Stakelum/AppData/Local/Temp/pytest-of-James Lee Stakelum/pytest-11180/test_scene_py_deterministic_ac0/a/photos')\nmode = 511, parents = False, exist_ok = False\n\n    def mkdir(self, mode=0o777, parents=False, exist_ok=False):\n        \"\"\"\n        Create a new directory at this given path.\n        \"\"\"\n        try:\n>           os.mkdir(self, mode)\nE           FileNotFoundError: [WinError 3] The system cannot find the path specified: 'C:\\\\Users\\\\James Lee Stakelum\\\\AppData\\\\Local\\\\Temp\\\\pytest-of-James Lee Stakelum\\\\pytest-11180\\\\test_scene_py_deterministic_ac0\\\\a\\\\photos'\n\nC:\\Python312\\Lib\\pathlib.py:1311: FileNotFoundError\n_____________________ test_report_md_nonempty_on_success ______________________\n\ntmp_path = WindowsPath('C:/Users/James Lee Stakelum/AppData/Local/Temp/pytest-of-James Lee Stakelum/pytest-11180/test_report_md_nonempty_on_suc0')\n\n    def test_report_md_nonempty_on_success(tmp_path):\n        proc, _photos, _house, out_dir = _run_success(tmp_path)\n>       assert proc.returncode == 0, proc.stderr\nE       AssertionError: housetour: Blender invocation failed with exit code 1\nE         \nE       assert 4 == 0\nE        +  where 4 = CompletedProcess(args=['C:\\\\Python312\\\\python.exe', '-m', 'housetour', '--photos', 'C:\\\\Users\\\\James Lee Stakelum\\\\App...ests\\\\T1\\\\fake_blender.py'], returncode=4, stdout='', stderr='housetour: Blender invocation failed with exit code 1\\n').returncode\n\ntests\\T1\\tests\\T1\\test_cli_fake_blender.py:160: AssertionError\n=========================== short test summary info ===========================\nFAILED tests/T1/tests/T1/test_cli_fake_blender.py::test_end_to_end_exit_zero_and_all_outputs_present\nFAILED tests/T1/tests/T1/test_cli_fake_blender.py::test_manifest_schema_and_order\nFAILED tests/T1/tests/T1/test_cli_fake_blender.py::test_build_json_schema_and_frames_match_stub\nFAILED tests/T1/tests/T1/test_cli_fake_blender.py::test_blender_argv_tail_exact\nFAILED tests/T1/tests/T1/test_cli_fake_blender.py::test_scene_py_is_valid_python_with_required_literals\nFAILED tests/T1/tests/T1/test_cli_fake_blender.py::test_scene_py_deterministic_across_runs\nFAILED tests/T1/tests/T1/test_cli_fake_blender.py::test_report_md_nonempty_on_success\n7 failed, 54 passed in 1.19s\n",
+      "timed_out": false
+    }
+  ],
+  "tranches": [
+    {
+      "classification": "test_defect_possible",
+      "goal": "Deliver a runnable end-to-end walking skeleton: `python -m housetour --photos DIR --house house.json --out DIR --blender CMD` scans photos, classifies them, writes manifest.json, generates scene.py, invokes the (fake) Blender prefix, verifies artifacts, and writes build.json + report.md, exiting 0 on success.",
+      "id": "T1",
+      "last_exit_code": 1,
+      "lint": {
+        "exit_code": 0,
+        "stderr": "",
+        "stdout": "",
+        "tool": "python -m compileall"
+      },
+      "repairs": 2,
+      "stagnated": true,
+      "status": "failed",
+      "test_files": [
+        "tests/T1/__init__.py",
+        "tests/T1/fake_blender.py",
+        "tests/T1/test_cli_fake_blender.py",
+        "tests/T1/test_scan.py",
+        "tests/T1/test_classify.py",
+        "tests/T1/test_blender.py",
+        "tests/T1/test_assemble.py",
+        "tests/T1/test_manifest.py",
+        "tests/T1/test_scene.py"
+      ],
+      "workflow": {
+        "applicable": true,
+        "argv": [
+          "C:\\Python312\\python.exe",
+          "-m",
+          "housetour",
+          "--photos",
+          "photos",
+          "--house",
+          "house.json",
+          "--out",
+          "out",
+          "--blender",
+          "python fake_blender.py"
+        ],
+        "exit_code": 0,
+        "expected": "Exit code 0. out/manifest.json lists four photos: front.jpg (exterior, staged false, used true), kitchen.jpg (interior, staged false, used false), back_staged.png (exterior, staged true, used false), misc.jpeg (unknown, staged false, used false). out/scene.py and out/report.md exist. out/build.json is {\"status\":\"built\",\"blend\":\"house.blend\",\"video\":\"tour.mp4\",\"frames\":480} with frames as an integer.",
+        "limited": false,
+        "stderr": "",
+        "stdout": ""
+      }
+    }
+  ],
+  "usage": {
+    "calls": 12,
+    "calls_detail": [
+      {
+        "cost_usd": 0.001960556,
+        "finish_reason": "stop",
+        "input_tokens": 2975,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "output_tokens": 3860
+      },
+      {
+        "cost_usd": 0.005215308,
+        "finish_reason": "stop",
+        "input_tokens": 37703,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "output_tokens": 7716
+      },
+      {
+        "cost_usd": 0.003885548,
+        "finish_reason": "stop",
+        "input_tokens": 38918,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "output_tokens": 4969
+      },
+      {
+        "cost_usd": 0.003065592,
+        "finish_reason": "stop",
+        "input_tokens": 41447,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "output_tokens": 3147
+      },
+      {
+        "cost_usd": 0.002007552,
+        "finish_reason": "stop",
+        "input_tokens": 5182,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "output_tokens": 3642
+      },
+      {
+        "cost_usd": 0.002705928,
+        "finish_reason": "stop",
+        "input_tokens": 45248,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "output_tokens": 2154
+      },
+      {
+        "cost_usd": 0.004064732,
+        "finish_reason": "stop",
+        "input_tokens": 46187,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "output_tokens": 4804
+      },
+      {
+        "cost_usd": 0.001472008,
+        "finish_reason": "stop",
+        "input_tokens": 46401,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "output_tokens": 1773
+      },
+      {
+        "cost_usd": 0.005848632,
+        "finish_reason": "stop",
+        "input_tokens": 50712,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "output_tokens": 8046
+      },
+      {
+        "cost_usd": 0.005413612,
+        "finish_reason": "stop",
+        "input_tokens": 13017,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "output_tokens": 9890
+      },
+      {
+        "cost_usd": 0.000958568,
+        "finish_reason": "stop",
+        "input_tokens": 17488,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "output_tokens": 658
+      },
+      {
+        "cost_usd": 0.001310956,
+        "finish_reason": "stop",
+        "input_tokens": 16381,
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "output_tokens": 1742
+      }
+    ],
+    "cost_usd": 0.037908992,
+    "input_tokens": 361659,
+    "output_tokens": 52401,
+    "unknown_cost": false
+  },
+  "workspace_files": [
+    {
+      "path": "housetour/__init__.py",
+      "sha256": "a041ee809fc3c21e557642de456836c00ebf20ca61ee4435655da285af69eef3"
+    },
+    {
+      "path": "housetour/__main__.py",
+      "sha256": "12cfe33e481c1c8dd7a9ee15d86f81a990da146578cc9c01d70988b2c6dc7796"
+    },
+    {
+      "path": "housetour/assemble.py",
+      "sha256": "9204d8da93f91a3b4480c0f62ff1d5eede237f464d37840aaa9d0c7a65058276"
+    },
+    {
+      "path": "housetour/blender.py",
+      "sha256": "b0d04f1a6ca0a57aa03e81f85a2b70d0bf0a5cd3402c33a2fd4bb871cad01137"
+    },
+    {
+      "path": "housetour/classify.py",
+      "sha256": "232dc7c0066361301a1f32cda03b5fa42fa5fc8b1ef7e80e4999c0231e36d955"
+    },
+    {
+      "path": "housetour/cli.py",
+      "sha256": "f808ed03d05a327a1e2e16b99056ef6caa21f50e556d002e5064cc29d8920733"
+    },
+    {
+      "path": "housetour/manifest.py",
+      "sha256": "855789f50123e50d7dbe267268790bd0c6ba070e10231f60ca4442bc15d19f0c"
+    },
+    {
+      "path": "housetour/scan.py",
+      "sha256": "73c9d0f0c31816332ad6f5b496b4d799b3337fe03f8cc20befc3243d1c9772b1"
+    },
+    {
+      "path": "housetour/scene.py",
+      "sha256": "631866a036ffb3f345c03963f11ef7bf71471b06982481e168f04579f416dec2"
+    },
+    {
+      "path": "README.md",
+      "sha256": "eb44ca0ce37faed3c1ec843675c79d6201b09d14dde296b0781138a7d13e7fea"
+    },
+    {
+      "path": "tests/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tests/fake_blender.py",
+      "sha256": "999d80dff5ef5f0759047d786db37f300dfb251562e165edd09bb2478e7a2ec4"
+    },
+    {
+      "path": "tests/test_cli_fake_blender.py",
+      "sha256": "7d160a9dff40cc75bd1b4c50126d941b5d2037c3ad771cc4ecda1648fb730ec7"
+    }
+  ]
+}

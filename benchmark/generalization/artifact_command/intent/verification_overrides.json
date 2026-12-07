@@ -1,0 +1,6 @@
+{
+  "T1": {
+    "verification_method": "command",
+    "verification_command": ["py", "-3.12", "-m", "artifactgen", "--out", "artifact.json"]
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "checks": [
+    {
+      "name": "adv_a1_create_status",
+      "type": "http",
+      "module": "strictapi",
+      "argv": ["--port", "{port}"],
+      "request": {
+        "method": "POST",
+        "path": "/orders",
+        "json": {
+          "customer_id": "c1",
+          "items": [{"sku": "a", "qty": 2}],
+          "note": null
+        }
+      },
+      "expected_status": 201,
+      "expected_json": {
+        "order_id": 1,
+        "customer_id": "c1",
+        "items": [{"sku": "a", "qty": 2}],
+        "total_items": 2,
+        "note": null
+      }
+    }
+  ]
+}

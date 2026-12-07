@@ -33,10 +33,9 @@ subject; classify failures by layer; preserve regressions.
 
 ## Status
 
-ADV-A1 strict JSON API: **FAIL independent acceptance 1/2**. `POST /orders`
-returns HTTP 200 instead of the required 201; request/response shape and error
-paths pass. Build is clean. Cause: implementation ignores exact success status
-despite the contract. HTTP-route extraction was added to Stage 0, and
-non-terminating workflows no longer fail builds, but the status defect persists.
+ADV-A1 strict JSON API: **PASS**, clean build, 2/2 independent acceptance. The
+HTTP contract probe now verifies creation status 201 and exact body; one bounded
+repair corrected the 200 default. Exact-status and duplicate-path defects are
+closed for this case.
 
 All other cases not started.

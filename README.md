@@ -39,11 +39,26 @@ The measure that matters most is **how much human supervision is still required*
 
 The construction strategy is `DSH → software factory → 3x5OS`: the factory is being built with a coding harness, and once it can construct substantial applications reliably it will be used to resume building the AI operating system it was motivated by.
 
-## Status
+## Status — 0.9.0 (2026-12-07)
 
-Working for small Python applications under independent acceptance. Not yet a
-general-purpose factory for complex, brownfield or long-horizon systems. See
-[Limits and known issues](#limits-and-known-issues).
+Working for small and medium Python applications under independent acceptance,
+and now published against a written release gate rather than a judgement call.
+
+| Release gate | Requirement | Measured |
+|---|---|---|
+| Verdict agreement with an independent judge | ≥ 9/10 over two campaigns | **11/12** |
+| False successes | 0 | **0** |
+| Completion without uncontrolled crashes | ≥ 90% | **12/12** |
+
+Those numbers come from rebuilding six benchmark cases from frozen intent and
+judging each with its protected acceptance suite: one campaign at 5/6 agreement,
+the next at 6/6. The failures that were blocking a version were all reporting
+defects — a false success, two crashes with no evidence, and statuses that
+collapsed four different outcomes into one field — and they are fixed rather than
+documented as caveats.
+
+Not yet a general-purpose factory for complex, brownfield or long-horizon
+systems. See [Limits and known issues](#limits-and-known-issues).
 
 ## Requirements
 
@@ -208,6 +223,28 @@ app) are now mechanisms rather than notes:
 
 Details, measurements and remaining gaps:
 [docs/contract_grounding.md](docs/contract_grounding.md).
+
+### Added for 0.9.0
+
+- **Four separate outcomes.** Evidence no longer carries one success field. A run
+  reports `artifact_acceptance` (always `not_run` inside the factory — only your
+  acceptance suite can set it), `workflow_health`, `verification_completeness` and
+  `release_eligibility`. Collapsing them was how a false success happened.
+- **Durable evidence on failure.** A run that raises writes an `error` record —
+  exception, traceback tail, stage status, surviving files — before re-raising.
+  Three earlier runs left either no evidence or a misleading one.
+- **Delivery.** `code_factory/delivery.py` packages an accepted workspace
+  (`pyproject.toml`, `README.md`) and runs the packaged interface from the
+  installed location, recording the smoke result.
+- **Reasoning-effort resolver.** `code_factory/reasoning.py` reads the provider's
+  advertised reasoning capabilities and refuses an unsupported effort instead of
+  letting it silently default to the expensive end. Measured on two tasks,
+  reasoning did not improve results and at `high` it consumed the output budget.
+- **Recorded nulls.** Four verification mechanisms were built, measured and *not*
+  adopted: a feature-coverage gate, a prose obligation reviewer, executable
+  probes, and a round-trip test instruction. They are in the repository and in the
+  record as negative results, because deleting them would let the next person
+  rebuild them.
 
 ## Limits and known issues
 

@@ -27,10 +27,10 @@ Status:
 - SP2 bounded multi-step LLM — **independent acceptance 3/3 PASS**; sequential
   calls, prior-result carryover, one 5xx retry, permanent 4xx fails, no partial
   output. Build red on internal retry-spy tests (test-layer).
-- SP5 multi-tranche integration — **FAIL 2/3 acceptance**, build now **clean**
-  after deterministic pytest collection validation. Valid tranches and unsafe-path
-  rejection pass; regression case still omits the specified failure JSON. Five
-  builds total; one bounded requalification after the collection fix.
+- SP5 multi-tranche integration — **PASS**, clean build, 3/3 acceptance after
+  correcting an invalid duplicate-path fixture and adding the deterministic
+  `contract_checks.json` failure-output probe. The app emits the exact failure
+  JSON, preserves earlier tranches, and stops later work.
 - SP5b integration core — **PASS**, clean build, 1/1 acceptance; valid tranches
   apply in order, accumulated suite stays green, a failing tranche stops later
   work, earlier files are preserved. Exact failure JSON is out of scope here.

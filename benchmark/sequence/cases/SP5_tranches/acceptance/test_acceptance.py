@@ -47,7 +47,8 @@ def test_regression_stops_later_tranche(tmp_path):
             {"path": "test_calc.py", "content":
              "from calc import add\n\ndef test_add():\n    assert add(2,3)==5\n"}]},
         {"id": "T2", "files": [
-            {"path": "calc.py", "content": "def add(a,b):\n    return 0\n"}]},
+            {"path": "test_break.py", "content":
+             "def test_break():\n    assert False\n"}]},
         {"id": "T3", "files": [
             {"path": "later.py", "content": "X = 1\n"}]},
     ]}

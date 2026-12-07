@@ -6,10 +6,12 @@ import hashlib
 import json
 import os
 import re
+from functools import partial
 import socket
 import subprocess
 import sys
 import time
+import traceback
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -17,6 +19,7 @@ from pathlib import Path
 from code_factory import corpus as corpus_mod
 from code_factory import prompts
 from code_factory.llm import LLMError
+from code_factory.semantic_oracle import check as semantic_check
 
 ARTIFACTS = {
     "functional_json": "01_functional.json",
@@ -78,8 +81,14 @@ def _write(root: Path, rel: str, content: str) -> dict:
             "bytes": len(data.encode("utf-8"))}
 
 
-def _ask(client, prompt_fn, *args, validator, stage: str) -> dict:
+def _ask(client, prompt_fn, *args, validator, stage: str,
+         diagnostic: str | None = None) -> dict:
     system, user = prompt_fn(*args)
+    if diagnostic:
+        # Pass the actual failure back to the model; without this the retry is
+        # blind and the same defect is reproduced.
+        user = (user + "\n\nThe previous attempt failed with this diagnostic. "
+                "Fix the cause and return corrected JSON only:\n" + diagnostic)
     last_error = None
     for _ in range(2):
         payload = client.complete_json(system, user)
@@ -207,15 +216,116 @@ def _verification_valid(obj: dict) -> None:
         raise FactoryError("verification: requirement_checks must be a list")
 
 
+# A gap may only stop a build when closing it needs information the factory does
+# not have. A contradiction it can resolve itself (a placeholder in its own plan,
+# a value the source states) is work, not a blocker: the plan revision does that
+# work. Without this distinction the factory blocked B1 on a contradiction
+# between two sentences it had written itself, and blocked EXP-02 r1 the same
+# way, losing a build that would have passed.
+# Phrases that mean the factory cannot close the gap itself. Matching the bare
+# word "owner" was too blunt: a recommendation that says "or, if the owner
+# intends..." is conditional, and a plan that invents an "owner-unresolved"
+# status is the plan's own defect, not an owner decision.
+SOURCE_CONFLICT_MARKERS = (
+    "requirements contradict", "requirement contradicts",
+    "source contradicts", "source is ambiguous", "cannot be determined",
+    "no owner decision", "requires an owner decision",
+    "needs an owner decision", "owner authority", "ask the owner",
+    "confirm with the owner", "must be decided by the user",
+)
+
+
+def workflow_ok(workflow: dict) -> bool:
+    """Reusable definition of acceptable workflow evidence.
+
+    Not applicable, exit 0, or deliberately limited all count. This is the rule
+    the rest of the pipeline uses; every verdict must use the same one or the two
+    drift apart (three recorded cases).
+    """
+    if not workflow:
+        return True
+    return (workflow.get("applicable") is False
+            or workflow.get("exit_code") == 0
+            or bool(workflow.get("limited")))
+
+
+def run_status(outcomes: list[dict]) -> str:
+    """The run's verdict, derived from its tranche outcomes.
+
+    "failed" is a claim that the software is broken. A tranche that could not be
+    generated does not establish that claim when the artifact already passes its
+    runnable checks, so the run reports "unverified_tranches" instead.
+    """
+    if not outcomes:
+        return "failed"
+    if all(item.get("status") == "verified" for item in outcomes):
+        return "complete"
+    blocked = any(item.get("status") == "code_generation_blocked"
+                  for item in outcomes)
+    test_defects = any(is_internal_test_defect(item) for item in outcomes)
+    if blocked:
+        return "unverified_tranches"
+    if test_defects:
+        return "unverified_test_conflict"
+    return "failed"
+
+
+def is_internal_test_defect(outcome: dict) -> bool:
+    """A tranche whose artifact runs and compiles but whose generated tests fail.
+
+    This is the factory's own oracle disagreeing with its construction. It is
+    not evidence that the software is broken, and it is not evidence that it
+    works: it is evidence that the suite needs replacing before either claim.
+    """
+    lint = outcome.get("lint") or {}
+    return (
+        outcome.get("status") != "verified"
+        and outcome.get("classification") == "test_defect_possible"
+        and workflow_ok(outcome.get("workflow") or {})
+        and lint.get("exit_code") == 0
+    )
+
+def apply_gap_policy(gaps: list[dict], policy: str) -> list[dict]:
+    """Downgrade surviving blocking gaps when the policy says to build anyway.
+
+    Returns the gaps that are still blocking. The downgrade is recorded on each
+    gap, so the decision is visible in the evidence rather than implied.
+    """
+    blocking = [gap for gap in gaps if gap.get("severity") == "blocking"]
+    if policy != "downgrade":
+        return blocking
+    for gap in blocking:
+        gap["severity"] = "material"
+        gap["downgraded_from_blocking"] = True
+        gap["downgrade_reason"] = "gap policy: build and let acceptance judge"
+    return []
+
 def _calibrate_gaps(data: dict) -> dict:
-    """Block only explicit contradictions/violations, not inferred omissions."""
+    """Block only gaps that need owner information; downgrade the rest."""
     for gap in data.get("gaps", []):
         if gap.get("severity") != "blocking":
             continue
         detail = str(gap.get("detail", "")).lower()
-        if not any(word in detail for word in ("contradict", "violates")):
+        recommendation = str(gap.get("recommendation", "")).lower()
+        kind = str(gap.get("kind", "")).lower()
+        if not any(word in detail + " " + kind
+                   for word in ("contradict", "violates")):
             gap["severity"] = "material"
             gap["downgraded_from_blocking"] = True
+            gap["downgrade_reason"] = "not a contradiction or violation"
+            continue
+        source_conflict = any(marker in detail + " " + recommendation
+                              for marker in SOURCE_CONFLICT_MARKERS)
+        # Two different requirement ids named in one contradiction is the source
+        # disagreeing with itself; that is exactly what an owner must settle.
+        cited_requirements = set(re.findall(r"REQ-\d+", detail, re.I))
+        if source_conflict or len(cited_requirements) >= 2:
+            continue
+        gap["severity"] = "material"
+        gap["downgraded_from_blocking"] = True
+        gap["downgrade_reason"] = (
+            "contradiction is resolvable by revising the plan or spec; "
+            "blocking is reserved for gaps that need owner authority")
     return data
 
 
@@ -347,15 +457,31 @@ def _defined_names(tree: ast.AST) -> set[str]:
     return names
 
 
+def is_test_path(path: str) -> bool:
+    """True for files that belong to the generated test suite, not the product."""
+    parts = [part for part in str(path).replace("\\", "/").split("/") if part]
+    if not parts:
+        return False
+    name = parts[-1]
+    return (parts[0] == "tests" or name.startswith("test_")
+            or (name.endswith(".py") and parts[-2:-1] == ["tests"]))
+
+
 def _check_local_attributes(files: list[dict]) -> None:
     modules: dict[str, set[str]] = {}
     for item in files:
         if not str(item.get("path", "")).endswith(".py"):
             continue
+        if is_test_path(item["path"]):
+            # Generated tests are candidate verification, not product code. Their
+            # assumptions must not become binding contracts on the implementation.
+            continue
         tree = ast.parse(item["content"])
         modules[_module_name(item["path"])] = _defined_names(tree)
     for item in files:
         if not str(item.get("path", "")).endswith(".py"):
+            continue
+        if is_test_path(item["path"]):
             continue
         tree = ast.parse(item["content"])
         current = _module_name(item["path"])
@@ -404,6 +530,20 @@ def _code_valid(obj: dict) -> None:
                 raise FactoryError(
                     f"code: {item.get('path')} has invalid syntax at line "
                     f"{exc.lineno}: {exc.msg}") from exc
+            # A stub compiles and passes syntax checks, then fails every
+            # acceptance test at runtime with NotImplementedError. The docx2rtf
+            # build shipped exactly that from one author's specification and
+            # scored 5/15 while looking, to the stage validators, like code.
+            body = item["content"]
+            if re.search(r"^\s*raise\s+NotImplementedError\b", body, re.M):
+                raise FactoryError(
+                    f"code: {item.get('path')} still contains an unimplemented "
+                    "stub (`raise NotImplementedError`); implement it or omit "
+                    "the function")
+            if re.search(r"#\s*(?:TODO|FIXME|XXX)\b", body):
+                raise FactoryError(
+                    f"code: {item.get('path')} contains a TODO/FIXME marker; "
+                    "deliver the finished implementation")
     _check_local_attributes(obj["files"])
 
 
@@ -411,7 +551,11 @@ class Factory:
     def __init__(self, intent: Path, out: Path, client, *, max_repairs: int = 2,
                  max_tranches: int | None = None, stop_after: str = "build",
                  force: bool = False, knowledge: Path | None = None,
-                 skills: Path | None = None):
+                 skills: Path | None = None, gap_policy: str = "downgrade",
+                 test_coverage_gate: bool = False,
+                 roundtrip_tests: bool = False,
+                 semantic_oracle: bool = False,
+                 plan_file: Path | None = None):
         self.intent = Path(intent).resolve()
         self.out = Path(out).resolve()
         self.knowledge_root = (Path(knowledge).resolve() if knowledge
@@ -423,6 +567,21 @@ class Factory:
         self.max_tranches = max_tranches
         self.stop_after = stop_after
         self.force = force
+        # "block" stops before construction when a gap survives plan revision.
+        # "downgrade" builds anyway and lets the protected acceptance judge,
+        # which is the only honest arbiter when the factory's own verdict has
+        # proved unstable between identical runs.
+        self.gap_policy = gap_policy
+        # Off by default: a single A/B pair moved one specification +2 tests and
+        # another -7, which is indistinguishable from the factory's build-to-build
+        # variance. Kept as an opt-in experiment until n>=3 per arm says otherwise.
+        self.test_coverage_gate = test_coverage_gate
+        # Require one decode-and-compare test for converter applications.
+        self.roundtrip_tests = roundtrip_tests
+        self.semantic_oracle = semantic_oracle
+        # An explicit, validated plan lets an experiment use a declared tranche
+        # decomposition instead of letting the model re-invent one.
+        self.plan_file = Path(plan_file) if plan_file else None
         self.workspace = self.out / "workspace"
         self.tests_root = self.out / "tests"
         self.out.mkdir(parents=True, exist_ok=True)
@@ -570,6 +729,7 @@ class Factory:
         data = _ask(self.client, prompts.functional_from_claims, claims, coverage,
                     corpus["conflicts"],
                     corpus_mod.command_contracts(corpus["claims"]),
+                    self._source_text(),
                     validator=_functional_valid, stage="functional")
         data = self._apply_owner_decisions(data, corpus)
         self._save_json("functional_json", data)
@@ -721,6 +881,34 @@ class Factory:
         self.stage_status["technical"] = "done"
         return data
 
+    def _source_text(self, limit: int = 14000) -> str:
+        """Verbatim intent prose.
+
+        Claims are a lossy summary: conditional sentences ("if the queue is
+        empty, task is null and the exit code is 0") do not survive extraction,
+        so synthesis then asks questions the document already answers. Passing
+        the prose back lets it cite the answer instead.
+        """
+        chunks: list[str] = []
+        used = 0
+        for path in sorted(self.intent.rglob("*")):
+            if not path.is_file() or path.suffix.lower() not in {".md", ".txt"}:
+                continue
+            parts = set(path.relative_to(self.intent).parts[:-1])
+            if parts & {"knowledge", "skills"}:
+                continue
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            remaining = limit - used
+            if remaining <= 0:
+                break
+            text = text[:remaining]
+            chunks.append(f"--- {path.name} ---\n{text}")
+            used += len(text)
+        return "\n\n".join(chunks)
+
     def _contract_literals(self) -> list[str]:
         """Intent identifiers, computed once per run."""
         cached = getattr(self, "_literals_cache", None)
@@ -792,6 +980,15 @@ class Factory:
             self.stage_status["plan"] = "cached"
             self._write_implementation_plan(cached)
             return cached
+        if self.plan_file is not None:
+            data = json.loads(self.plan_file.read_text(encoding="utf-8"))
+            _plan_valid(data)
+            self._save_json("plan", data)
+            self._write_implementation_plan(data)
+            self.stage_status["plan"] = "from_file"
+            self._progress(f"plan: loaded {len(data['tranches'])} tranche(s) from "
+                           f"{self.plan_file.name}")
+            return data
         data = _ask(self.client, prompts.plan, technical_md, verification_md, files,
                     validator=_plan_valid, stage="plan")
         self._save_json("plan", data)
@@ -1176,6 +1373,136 @@ class Factory:
                            f"{len(path_joins)} path assumption(s)")
         return report
 
+    def _augment_tests_for_literals(self, tid: str, test_dir, tranche,
+                                    technical_md: str, active_context_json: str,
+                                    nas_md: str, verification_md: str,
+                                    plan: dict) -> bool:
+        """Ask the test stage once to cover constructs the intent states literally.
+
+        Returns True when the suite was replaced.
+        """
+        literals = [item for item in self._contract_literals() if len(item) > 2]
+        if not literals:
+            return False
+        bits = []
+        for path in sorted(test_dir.rglob("*.py")):
+            if "__init__" in path.name:
+                continue
+            try:
+                bits.append(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError):
+                continue
+        combined = "\n".join(bits)
+        if not combined:
+            return False
+        missing = [item for item in literals if item not in combined]
+        if not missing:
+            self.stage_status[f"coverage:{tid}"] = "complete"
+            return False
+        self._progress(f"{tid}: generated tests do not exercise "
+                       f"{len(missing)} stated construct(s): "
+                       f"{', '.join(missing[:6])}; one bounded augmentation")
+        diagnostic = (
+            "The suite does not exercise these constructs, which the source "
+            "requires verbatim: " + ", ".join(missing[:12]) + ". Add tests that "
+            "assert each of them is emitted (or parsed) where the specification "
+            "says it must be. Keep every existing test.")
+        try:
+            data = _ask(self.client, self._tests_prompt(), tranche, technical_md,
+                        active_context_json, nas_md, verification_md, plan,
+                        ["contract", "negative", "integration"],
+                        diagnostic=diagnostic, validator=_tests_valid,
+                        stage=f"tests_coverage:{tid}")
+        except FactoryError as exc:
+            self.stage_status[f"coverage:{tid}"] = f"failed: {exc}"
+            self._progress(f"{tid}: coverage augmentation failed: {exc}")
+            return False
+        for item in data["files"]:
+            rel = _safe_rel(item["path"], kind="test")
+            _write(test_dir, rel, item["content"])
+        self._ensure_test_packages(test_dir)
+        self.stage_status[f"coverage:{tid}"] = "complete"
+        return True
+
+    def _semantic_gate(self, tid: str, technical_md: str, tranche: dict) -> dict:
+        """Check that converted output recovers the input; one repair if not.
+
+        Only runs when the artefact is a docx->rtf converter (the oracle's
+        qualified format). A missing check is reported as not-applicable, never
+        as a pass.
+        """
+        package = self.workspace / "docx2rtf"
+        if not package.is_dir():
+            return {"applicable": False}
+        result = semantic_check(self.workspace)
+        self.stage_status[f"semantic:{tid}"] = "ok" if result.get("ok") else "fail"
+        if result.get("ok"):
+            return {"applicable": True, "ok": True}
+        self._progress(f"{tid}: semantic check failed; missing "
+                       f"{result.get('missing')}; one repair")
+        diagnostic = (
+            "A round-trip check decoded the produced file and could not recover "
+            "this content from the output: "
+            + ", ".join(result.get("missing", []))
+            + ". Recovered text was: " + str(result.get("recovered", ""))[:600]
+            + ". Fix the emitter so the decoded output reproduces the source text "
+              "exactly, including words adjacent to control words and whitespace "
+              "around escapes. Do not weaken or remove any existing behaviour.")
+        try:
+            repaired = _ask(self.client, prompts.repair, tranche, technical_md,
+                            diagnostic, self._workspace_text(),
+                            validator=_code_valid, stage=f"semantic_repair:{tid}")
+        except FactoryError as exc:
+            self._progress(f"{tid}: semantic repair failed: {exc}")
+            return {"applicable": True, "ok": False, "missing": result.get("missing")}
+        self._write_code(repaired["files"])
+        result = semantic_check(self.workspace)
+        self.stage_status[f"semantic:{tid}"] = "ok" if result.get("ok") else "fail_after_repair"
+        return {"applicable": True, "ok": bool(result.get("ok")),
+                "missing": result.get("missing", [])}
+
+    def _tests_prompt(self):
+        """The test-generation prompt, optionally carrying the round-trip rule."""
+        if self.roundtrip_tests:
+            return partial(prompts.tests, roundtrip=True)
+        return prompts.tests
+
+    def _regenerate_tests(self, tid: str, test_dir, tranche, technical_md,
+                          active_context_json: str, nas_md: str,
+                          verification_md: str, plan: dict, result: dict,
+                          stage: str) -> tuple[dict, bool]:
+        """Replace the generated suite once and re-run it.
+
+        Returns the (possibly new) test result and whether the suite was replaced.
+        """
+        diagnostic = (result.get("stdout", "") + "\n"
+                      + result.get("stderr", ""))[-6000:]
+        # Keep the existing suite: a regeneration that fails must not leave the
+        # tranche with no tests at all.
+        backup = {}
+        for path in sorted(test_dir.rglob("*.py")):
+            rel = path.relative_to(test_dir).as_posix()
+            backup[rel] = path.read_text(encoding="utf-8", errors="replace")
+        for path in sorted(test_dir.rglob("*.py")):
+            path.unlink()
+        try:
+            data = _ask(self.client, self._tests_prompt(), tranche, technical_md,
+                        active_context_json, nas_md, verification_md, plan,
+                        ["contract", "negative", "integration"],
+                        diagnostic=diagnostic, validator=_tests_valid, stage=stage)
+        except FactoryError as exc:
+            self._progress(f"{tid}: test regeneration failed: {exc}")
+            for rel, content in backup.items():
+                target = test_dir / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(content, encoding="utf-8")
+            return result, False
+        for item in data["files"]:
+            rel = _safe_rel(item["path"], kind="test")
+            _write(test_dir, rel, item["content"])
+        self._ensure_test_packages(test_dir)
+        return self._run_tests(), True
+
     def build_tranche(self, tranche: dict, technical: dict,
                       active_context_json: str, nas_md: str,
                       verification_md: str, plan: dict) -> dict:
@@ -1198,7 +1525,7 @@ class Factory:
                 test_files.append(rel)
             if not test_files:
                 try:
-                    data = _ask(self.client, prompts.tests, tranche, technical_md,
+                    data = _ask(self.client, self._tests_prompt(), tranche, technical_md,
                                 active_context_json, nas_md, verification_md, plan,
                                 ["contract", "negative", "integration"],
                                 validator=_tests_valid, stage=f"tests:{tid}")
@@ -1216,6 +1543,10 @@ class Factory:
                 test_files = [item["path"] for item in data["files"]]
                 self._ensure_test_packages(test_dir)
             self._audit_test_scope(test_dir, active_context_json)
+            if self.test_coverage_gate and self._augment_tests_for_literals(
+                    tid, test_dir, tranche, technical_md, active_context_json,
+                    nas_md, verification_md, plan):
+                self._audit_test_scope(test_dir, active_context_json)
             self.stage_status[f"tests:{tid}"] = "done"
             test_payload = [
                 {"path": rel, "content": (test_dir / rel).read_text(encoding="utf-8")}
@@ -1225,9 +1556,42 @@ class Factory:
             self.stage_status[f"tests:{tid}"] = "skipped_command"
 
         existing = self._workspace_text()
-        code = _ask(self.client, prompts.code, tranche, technical_md, test_payload,
-                    existing, validator=_code_valid, stage=f"code:{tid}")
-        self._write_code(code["files"])
+        try:
+            code = _ask(self.client, prompts.code, tranche, technical_md,
+                        test_payload, existing, validator=_code_valid,
+                        stage=f"code:{tid}")
+        except FactoryError as exc:
+            # A valid-JSON-but-unusable code response (for example, code that
+            # does not define a symbol the generated tests reference) used to
+            # abort the whole build with no evidence written. Retry once with the
+            # rejection text; if the second attempt is also unusable, fail the
+            # tranche rather than the run.
+            self._progress(f"{tid}: code generation rejected ({exc}); one retry "
+                           "with the rejection as diagnostic")
+            try:
+                code = _ask(self.client, prompts.code, tranche, technical_md,
+                            test_payload, existing, validator=_code_valid,
+                            stage=f"code_retry:{tid}", diagnostic=str(exc))
+            except FactoryError as second:
+                self._progress(f"{tid}: code generation blocked: {second}")
+                return {"id": tid, "status": "code_generation_blocked",
+                        "repairs": 0, "last_exit_code": None,
+                        "workflow": {}, "lint": {},
+                        "classification": "code_generation_blocked",
+                        "error": str(second)}
+        product_files = [item for item in code["files"]
+                         if not is_test_path(item["path"])]
+        dropped = len(code["files"]) - len(product_files)
+        if dropped:
+            self._progress(f"{tid}: code stage returned {dropped} test file(s); "
+                           "ignoring them (tests are generated by the test stage)")
+        if not product_files:
+            return {"id": tid, "status": "code_generation_blocked",
+                    "repairs": 0, "last_exit_code": None,
+                    "workflow": {}, "lint": {},
+                    "classification": "code_generation_blocked",
+                    "error": "code stage returned no product files"}
+        self._write_code(product_files)
 
         pre_checks = self._run_contract_checks(tranche=tid)
         attempts = 0
@@ -1256,28 +1620,35 @@ class Factory:
         else:
             result = self._run_tests()
         if method == "pytest" and result.get("collection_error"):
-            diagnostic = (result.get("stdout", "") + "\n"
-                          + result.get("stderr", ""))[-6000:]
             self._progress(f"{tid}: test collection failed; regenerating tests once")
-            for path in sorted(test_dir.rglob("*.py")):
-                path.unlink()
-            try:
-                data = _ask(self.client, prompts.tests, tranche, technical_md,
-                            active_context_json, nas_md, verification_md, plan,
-                            ["contract", "negative", "integration"],
-                            diagnostic=diagnostic, validator=_tests_valid,
-                            stage=f"tests_regen:{tid}")
-            except FactoryError as exc:
-                return {"id": tid, "status": "test_generation_blocked",
-                        "repairs": 0, "last_exit_code": None,
-                        "workflow": {}, "lint": {},
-                        "classification": "test_generation_blocked",
-                        "error": str(exc)}
-            for item in data["files"]:
-                rel = _safe_rel(item["path"], kind="test")
-                _write(test_dir, rel, item["content"])
-            self._ensure_test_packages(test_dir)
-            result = self._run_tests()
+            result, _ = self._regenerate_tests(
+                tid, test_dir, tranche, technical_md, active_context_json, nas_md,
+                verification_md, plan, result, stage=f"tests_regen:{tid}")
+        # Regenerating the suite before repairing code: when the artifact already
+        # runs and compiles, the generated tests are the more likely suspect, and
+        # repairing code to satisfy a wrong test damages a correct artifact.
+        early_regenerated = False
+        regeneration_attempted = False
+        if (method == "pytest" and result["exit_code"] != 0
+                and not result.get("collection_error")):
+            pre_workflow = self._run_workflow(technical)
+            pre_lint = self._run_lint()
+            if workflow_ok(pre_workflow) and pre_lint.get("exit_code") == 0:
+                self._progress(
+                    f"{tid}: tests fail while the artifact runs and compiles; "
+                    "regenerating the suite before repairing code")
+                try:
+                    result, early_regenerated = self._regenerate_tests(
+                        tid, test_dir, tranche, technical_md, active_context_json,
+                        nas_md, verification_md, plan, result,
+                        stage=f"tests_regen_early:{tid}")
+                except (FactoryError, KeyError, TypeError, ValueError) as exc:
+                    # A regeneration that blows up must not destroy a build whose
+                    # code already runs: EXP-14 A2 produced a 34/34 artifact and
+                    # was reported as `error` because this path raised.
+                    self._progress(f"{tid}: early regeneration failed: {exc}")
+                    early_regenerated = False
+                regeneration_attempted = True
         repairs = 0
         stagnated = False
         no_progress = False
@@ -1323,18 +1694,54 @@ class Factory:
         test_ok = result["exit_code"] == 0
         workflow = self._run_workflow(technical)
         lint = self._run_lint()
-        workflow_ok = (not workflow.get("applicable")
-                       or workflow.get("exit_code") == 0
-                       or workflow.get("limited"))
+        workflow_acceptable = workflow_ok(workflow)
         lint_ok = lint.get("exit_code") == 0
-        status = "verified" if (test_ok and workflow_ok and lint_ok) else "failed"
+        tests_regenerated = early_regenerated
+        if (not test_ok and workflow_acceptable and lint_ok
+                and not regeneration_attempted):
+            # The runnable contract passes and the code compiles, so the
+            # disagreement is between the generated tests and the specification.
+            # Regenerating the tests is the repair that matches that evidence;
+            # editing working code to satisfy a test that contradicts the
+            # contract would move the artifact away from its requirements.
+            # Recorded, not silent: the regenerated suite is judged on its own
+            # merits and a still-failing suite leaves the tranche failed.
+            diagnostic = (result.get("stdout", "") + "\n"
+                          + result.get("stderr", ""))[-6000:]
+            self._progress(
+                f"{tid}: implementation satisfies its runnable contract but "
+                "generated tests fail; regenerating tests once instead of "
+                "repairing code")
+            for path in sorted(test_dir.rglob("*.py")):
+                path.unlink()
+            try:
+                data = _ask(self.client, self._tests_prompt(), tranche, technical_md,
+                            active_context_json, nas_md, verification_md, plan,
+                            ["contract", "negative", "integration"],
+                            diagnostic=diagnostic, validator=_tests_valid,
+                            stage=f"tests_regen_contract:{tid}")
+                for item in data["files"]:
+                    rel = _safe_rel(item["path"], kind="test")
+                    _write(test_dir, rel, item["content"])
+                self._ensure_test_packages(test_dir)
+                result = self._run_tests()
+                test_ok = result["exit_code"] == 0
+                tests_regenerated = True
+                failing = _failing_tests(result["stdout"] + "\n"
+                                         + result["stderr"])
+            except FactoryError as exc:
+                self._progress(f"{tid}: test regeneration failed: {exc}")
+        semantic = None
+        if self.semantic_oracle:
+            semantic = self._semantic_gate(tid, technical_md, tranche)
+        status = "verified" if (test_ok and workflow_acceptable and lint_ok) else "failed"
         if status == "verified":
             classification = "none"
         elif result.get("collection_error"):
             classification = "test_collection_defect"
-        elif not test_ok and workflow.get("applicable") and workflow.get("exit_code") == 0:
+        elif not test_ok and workflow_acceptable:
             classification = "test_defect_possible"
-        elif test_ok and not workflow_ok:
+        elif test_ok and not workflow_acceptable:
             classification = "workflow_defect_possible"
         elif test_ok and not lint_ok:
             classification = "lint_or_maintainability_defect"
@@ -1349,6 +1756,7 @@ class Factory:
             "stagnated": stagnated,
             "no_progress": no_progress,
             "regressed": regressed,
+            "tests_regenerated": tests_regenerated,
             "failing_tests": failing,
             "repairs": repairs,
             "test_exit": result["exit_code"],
@@ -1391,6 +1799,43 @@ class Factory:
         print(f"[factory] {message}", file=sys.stderr, flush=True)
 
     def run(self) -> dict:
+        try:
+            return self._run_impl()
+        except BaseException as exc:  # noqa: BLE001 - evidence, then re-raise
+            self._write_error_evidence(exc)
+            raise
+
+    def _write_error_evidence(self, exc: BaseException) -> None:
+        """Persist what is known before the exception escapes.
+
+        A crash used to leave no evidence at all, so a build with a perfect
+        artifact could be indistinguishable from one that produced nothing.
+        """
+        try:
+            record = {
+                "status": "error",
+                "outcomes": {
+                    "artifact_acceptance": "not_run",
+                    "workflow_health": "not_run",
+                    "verification_completeness": "blocked",
+                    "release_eligibility": "not_eligible",
+                },
+                "error": f"{type(exc).__name__}: {exc}"[:2000],
+                "traceback": "".join(traceback.format_exception(
+                    type(exc), exc, exc.__traceback__))[-4000:],
+                "stage_status": getattr(self, "stage_status", {}),
+                "intent_root": str(getattr(self, "intent", "")),
+                "out_root": str(getattr(self, "out", "")),
+                "workspace_files": sorted(
+                    item.relative_to(self.workspace).as_posix()
+                    for item in self.workspace.rglob("*") if item.is_file()
+                )[:500] if self.workspace.is_dir() else [],
+            }
+            self._save_json("evidence", record)
+        except Exception:  # noqa: BLE001 - never mask the original failure
+            pass
+
+    def _run_impl(self) -> dict:
         progress = self.out / "progress.jsonl"
         if progress.is_file():
             progress.unlink()
@@ -1459,8 +1904,7 @@ class Factory:
             gaps = self.stage_gap_analysis(active_json, nas["nas_markdown"],
                                            technical["technical_spec_markdown"],
                                            plan, force=True)
-        blocking = [g for g in gaps.get("gaps", [])
-                    if g.get("severity") == "blocking"]
+        blocking = apply_gap_policy(gaps.get("gaps", []), self.gap_policy)
         if blocking:
             self._progress(f"gap analysis: {len(blocking)} blocking gap(s) after "
                            "revision; stopping before construction")
@@ -1473,6 +1917,7 @@ class Factory:
 
         tranches = plan["tranches"][: self.max_tranches] if self.max_tranches else plan["tranches"]
         results = []
+        internal_test_defects = False
         for tranche in tranches:
             self._progress(f"{tranche['id']}: starting")
             outcome = self.build_tranche(tranche, technical, active_json,
@@ -1491,6 +1936,22 @@ class Factory:
             if outcome["status"] == "contract_repair_ineffective":
                 return self._finish("contract_repair_ineffective", tranches=results)
             if outcome["status"] != "verified":
+                if outcome["status"] == "code_generation_blocked":
+                    self._progress(
+                        f"{tranche['id']}: could not be generated; continuing so "
+                        "the run reports an unverified artifact instead of dying")
+                    continue
+                if is_internal_test_defect(outcome):
+                    # The artifact runs and compiles; only the factory's own
+                    # generated tests disagree. That is not the same claim as
+                    # "the software is broken", and reporting it as such is how
+                    # three correct builds were reported as failures.
+                    internal_test_defects = True
+                    self._progress(
+                        f"{tranche['id']}: tranche keeps failing on generated "
+                        "tests only; continuing and labelling the build "
+                        "accordingly")
+                    continue
                 return self._finish("failed", tranches=results)
         self.contract_checks = self._run_contract_checks()
         if any(not check.get("passed") for check in self.contract_checks):
@@ -1500,7 +1961,11 @@ class Factory:
             self.contract_checks = self._run_contract_checks()
             if any(not check.get("passed") for check in self.contract_checks):
                 return self._finish("failed_contract", tranches=results)
-        return self._finish("complete", tranches=results)
+        status = run_status(results)
+        if status == "unverified_tranches":
+            self._progress("run: at least one tranche could not be generated; "
+                           "the remaining artifact is unverified, not failed")
+        return self._finish(status, tranches=results)
 
     def _run_contract_checks(self, tranche: str | None = None) -> list[dict]:
         path = self.intent / "contract_checks.json"
@@ -1835,12 +2300,54 @@ class Factory:
             "evidence": evidence or {},
         }
 
+    def _outcomes(self, status: str, tranches: list[dict]) -> dict:
+        """Four separate outcomes. They are not interchangeable.
+
+        artifact_acceptance is "not_run": only the protected suite can judge the
+        artifact, and this process never sees it. workflow_health and
+        verification_completeness describe what the factory itself observed.
+        release_eligibility is a conservative conclusion from those three.
+        """
+        workflows = [item.get("workflow") or {} for item in tranches]
+        if not workflows:
+            workflow_health = "not_run"
+        elif all(workflow_ok(item) for item in workflows):
+            workflow_health = "ok"
+        else:
+            workflow_health = "failed"
+        if status in ("complete", "unverified_test_conflict"):
+            completeness = "complete"
+        elif status in ("unverified_tranches", "test_generation_blocked",
+                        "code_generation_blocked", "stopped_after_plan",
+                        "stopped_after_verification",
+                        "stopped_after_technical", "stopped_after_nas",
+                        "stopped_after_functional"):
+            completeness = "partial"
+        else:
+            completeness = "blocked"
+        eligible = (status == "complete"
+                    and workflow_health in ("ok", "not_run")
+                    and completeness == "complete")
+        return {
+            "artifact_acceptance": "not_run",
+            "workflow_health": workflow_health,
+            "verification_completeness": completeness,
+            "release_eligibility": "eligible_pending_independent" if eligible
+                                   else "not_eligible",
+        }
+
     def _finish(self, status: str, tranches: list[dict] | None = None) -> dict:
+        internal_state = {
+            "complete": "build_verified",
+            "unverified_test_conflict": "internal_tests_disagree",
+                    "unverified_tranches": "not_fully_verified",
+        }.get(status, "not_verified")
+        outcomes = self._outcomes(status, tranches or [])
         evidence = {
             "status": status,
+            "outcomes": outcomes,
             "acceptance_state": {
-                "internal": ("build_verified" if status == "complete"
-                             else "not_verified"),
+                "internal": internal_state,
                 "protected": "not_run",
                 "owner": "not_granted",
                 "release": "not_accepted",
@@ -1881,7 +2388,10 @@ class Factory:
         lines = ["# Delivery Summary", "",
                  f"- Status: **{status}**",
                  "- Acceptance: internal="
-                 + ("build_verified" if status == "complete" else "not_verified")
+                 + {"complete": "build_verified",
+                    "unverified_test_conflict": "internal_tests_disagree",
+                    "unverified_tranches": "not_fully_verified",
+                    }.get(status, "not_verified")
                  + "; protected=not_run; owner=not_granted; release=not_accepted",
                  f"- Intent: `{self.intent.name}`",
                  f"- Model calls: {self.client.usage.calls}",
@@ -1904,7 +2414,14 @@ class Factory:
                  if p.is_file() and "__pycache__" not in p.parts]
         lines += ["", f"## Files ({len(files)})", ""]
         lines += [f"- `{name}`" for name in files[:30]]
-        if status != "complete":
+        if status == "unverified_test_conflict":
+            lines += ["", "## Internal tests disagree", "",
+                      "The artifact satisfies its runnable contract but the "
+                      "factory's own generated tests still fail after one "
+                      "regeneration. The build is UNVERIFIED, not condemned: "
+                      "inspect the preserved test output before deciding which "
+                      "side is wrong."]
+        elif status != "complete":
             lines += ["", "## Next", "",
                       "The run stopped before full completion; inspect "
                       "`08_report.md` and preserved test output."]
@@ -1925,7 +2442,10 @@ class Factory:
             "",
             f"- Status: `{status}`",
             "- Acceptance: internal="
-            + ("build_verified" if status == "complete" else "not_verified")
+            + {"complete": "build_verified",
+               "unverified_test_conflict": "internal_tests_disagree",
+                    "unverified_tranches": "not_fully_verified",
+               }.get(status, "not_verified")
             + "; protected=not_run; owner=not_granted; release=not_accepted",
             f"- Intent: `{self.intent}`",
             f"- Output: `{self.out}`",

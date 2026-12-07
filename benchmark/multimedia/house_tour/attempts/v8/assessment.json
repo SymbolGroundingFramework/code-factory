@@ -1,0 +1,28 @@
+{
+  "attempt": "v8",
+  "source_out": "out8",
+  "application": {
+    "score": "meh",
+    "build": "failed",
+    "protected_acceptance": "1/3",
+    "real_blender": false,
+    "comfyui": false,
+    "usable": false,
+    "defects": [
+      "fake-Blender invocation exits 1",
+      "report headings do not match frozen spec",
+      "seven generated tests fail"
+    ]
+  },
+  "factory": {
+    "score": "partial",
+    "improvement": "test validator now permits support files and requires one real test",
+    "reached_code": true,
+    "regression": "33 factory tests passing; SF-50 24/24",
+    "calls": 12,
+    "cost_usd": 0.037908992,
+    "owner_interventions": 0
+  },
+  "root_cause": "application-level contract fidelity; generated tests also unreliable",
+  "next": "deterministic external feedback for fake-Blender/report contract before claiming acceptance"
+}

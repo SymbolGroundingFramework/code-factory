@@ -86,13 +86,25 @@ when no material gap is found."""
 
 def functional_from_claims(claims: list[dict], coverage: dict,
                            conflicts: list[dict],
-                           contracts: list[dict] | None = None) -> tuple[str, str]:
+                           contracts: list[dict] | None = None,
+                           source_text: str = "") -> tuple[str, str]:
     import json
     contract_block = json.dumps(contracts or [], indent=2)
+    source_block = ""
+    if source_text.strip():
+        source_block = f"""
+Original source text (verbatim, authoritative). Extracted claims are a lossy
+summary: conditional behaviour such as "if nothing is pending, task is null and
+the exit code is 0" often disappears from them. Before recording ANY open
+question or marking a contract unresolved, search this text for the answer. If
+the source answers it, record the answer as a requirement and do not ask.
+
+{source_text}
+"""
     user = f"""Reconstruct the intended software from these atomic, provenance-bearing
 claims extracted from a heterogeneous corpus. Do not invent requirements. Preserve
 authority distinctions and contradictions.
-
+{source_block}
 Binding CLI command contracts (exact success/stdout semantics; preserve every one):
 {contract_block}
 
@@ -388,8 +400,19 @@ contracts trace to."""
 
 def tests(tranche: dict, technical_md: str, functional_md: str,
           nas_md: str, verification_md: str, plan: dict,
-          test_strategy: list[str], diagnostic: str = "") -> tuple[str, str]:
+          test_strategy: list[str], diagnostic: str = "",
+          roundtrip: bool = False) -> tuple[str, str]:
     import json
+    roundtrip_rule = ""
+    if roundtrip:
+        roundtrip_rule = (
+            "\n- ROUND-TRIP RULE: this program converts a document from one format "
+            "to another. The suite MUST contain at least one test that decodes the "
+            "produced output with an independent reader or parser and compares the "
+            "recovered content with the source input, character for character. "
+            "Asserting that the raw output merely contains a control word is not "
+            "sufficient: a swallowed word or an inserted space passes such a check "
+            "and fails the contract.\n")
     user = f"""Write the executable pytest suite for this tranche BEFORE seeing its
 implementation. Tests must be derived from the specification, not from code.
 
@@ -426,7 +449,7 @@ Rules:
   clicks and asserts rendered DOM; do not assert raw HTML/JS strings as proof of
   behavior;
 - test the public contract: CLI invocations, documented module functions, JSON
-  output schemas, exit codes and stderr;
+  output schemas, exit codes and stderr;{roundtrip_rule}
 - do NOT inspect or instantiate internal exception classes, assert private
   attributes, or require undocumented constructors/signatures; exercise error
   behavior through the public CLI unless the specification explicitly freezes an

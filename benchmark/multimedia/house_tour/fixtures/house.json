@@ -1,0 +1,14 @@
+{
+  "stories": 1,
+  "footprint": {
+    "shape": "rectangle",
+    "width_units": 60,
+    "depth_units": 32
+  },
+  "roof": "gable",
+  "carport": "attached_right",
+  "front": "street_side",
+  "shed": "detached_rear_left",
+  "screened_porch": "front_right",
+  "notes": "Dimensions are model units, not measured feet. Single-story gray ranch, brown shingle roof, red front door, white trim, right carport, screened porch, detached shed."
+}

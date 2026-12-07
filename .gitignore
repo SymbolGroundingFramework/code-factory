@@ -1,8 +1,10 @@
 __pycache__/
-*.pyc
+*.py[cod]
+*.egg-info/
 .pytest_cache/
-archive/
-*.zip
-demo/*/out*/
-demo/*/*/out*/
+.venv/
+build/
+dist/
 benchmark/**/out*/
+benchmark/**/out_rebuild_*/
+*.log

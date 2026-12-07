@@ -27,10 +27,35 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--stop-after", choices=["functional", "nas", "technical",
                                             "verification", "plan", "build"],
                    default="build")
-    p.add_argument("--timeout", type=int, default=240)
+    # Two factory builds died on 300-second request timeouts with ~40k-token
+    # inputs (EXP-11 S2b, EXP-13 A1). The client retries twice, so a real stall
+    # costs three long waits; the default is raised so a slow-but-valid request
+    # is not mistaken for a dead one.
+    p.add_argument("--timeout", type=int, default=600)
+    p.add_argument("--temperature", type=float, default=0.2,
+                   help="sampling temperature; exposed because determinism was "
+                        "measured at 0.0 and it did NOT make repeated builds "
+                        "identical (see results/DETERMINISM-EXP-11)")
     p.add_argument("--max-output-tokens", type=int, default=32768)
     p.add_argument("--max-cost-usd", type=float, default=5.0)
     p.add_argument("--force", action="store_true", help="ignore cached stage artifacts")
+    p.add_argument("--plan-file",
+                   help="JSON implementation plan to use instead of generating one")
+    p.add_argument("--semantic-oracle", action="store_true",
+                   help="run a qualified decode-and-compare check on converted "
+                        "output and repair once if content does not survive")
+    p.add_argument("--roundtrip-tests", action="store_true",
+                   help="require one decode-and-compare test for converter "
+                        "applications (MEASURED NULL: the test generator ignored "
+                        "the rule over 3 builds; kept for reference)")
+    p.add_argument("--test-coverage-gate", action="store_true",
+                   help="ask the test stage once to cover constructs the intent "
+                        "states literally (MEASURED NULL: identical medians to "
+                        "the default over 3+3 builds; kept for reference only)")
+    p.add_argument("--gap-policy", choices=["block", "downgrade"],
+                   default="downgrade",
+                   help="build and let the acceptance suite judge (default), or "
+                        "stop before construction on a surviving gap")
     return parser
 
 
@@ -64,9 +89,15 @@ def main(argv=None) -> int:
         return 2
     client = OpenRouterClient(model=args.model, timeout=args.timeout,
                               max_tokens=args.max_output_tokens,
-                              max_cost_usd=args.max_cost_usd)
+                              max_cost_usd=args.max_cost_usd,
+                              temperature=args.temperature)
     factory = Factory(intent, out, client, max_repairs=args.max_repairs,
                       max_tranches=args.max_tranches, stop_after=args.stop_after,
+                      gap_policy=args.gap_policy,
+                      test_coverage_gate=args.test_coverage_gate,
+                      roundtrip_tests=args.roundtrip_tests,
+                      semantic_oracle=args.semantic_oracle,
+                      plan_file=args.plan_file,
                       force=args.force, knowledge=knowledge,
                       skills=skills)
     try:

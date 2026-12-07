@@ -1,0 +1,40 @@
+{
+  "checks": [
+    {
+      "name": "house_tour_report",
+      "tranche": "T1",
+      "module": "housetour",
+      "argv": [
+        "--photos",
+        "photos",
+        "--house",
+        "house.json",
+        "--out",
+        "out",
+        "--blender",
+        "py -3.12 fake_blender.py"
+      ],
+      "fixtures": {
+        "photos/front.png": "x",
+        "house.json": "{\n  \"stories\": 1,\n  \"footprint\": {\n    \"shape\": \"rectangle\",\n    \"width_units\": 60,\n    \"depth_units\": 32\n  },\n  \"roof\": \"gable\",\n  \"carport\": \"attached_right\",\n  \"front\": \"street_side\",\n  \"shed\": \"detached_rear_left\",\n  \"screened_porch\": \"front_right\",\n  \"notes\": \"Dimensions are model units, not measured feet. Single-story gray ranch, brown shingle roof, red front door, white trim, right carport, screened porch, detached shed.\"\n}\n",
+        "fake_blender.py": "import base64, json\nimport sys\nfrom pathlib import Path\nPNG = base64.b64decode(\"iVBORw0KGgoAAAANSUhEUgAAAoAAAAFoCAIAAABIUN0GAAAF80lEQVR4nO3ZsQ2DQBQFQUAUQxEURvk0cJcBGzATElo2q+e/Hue1jKzDp577HHwf/C68B7wHvAee6OY2eQ4AvEiAASAgwAAQ2Kd/TgMAr7GAASAgwAAQEGAACLgBA0DAAgaAgAADQECAASDgBgwAAQsYAAICDAABAQaAgBswAAQsYAAICDAABAQYAAJuwAAQsIABICDAABAQYAAIuAEDQMACBoCAAANAQIABIOAGDAABCxgAAgIMAAEBBoCAGzAABCxgAAgIMAAEBBgAAm7AABCwgAEgIMAAEBBgAAi4AQNAwAIGgIAAA0BAgAEg4AYMAAELGAACAgwAAQEGgIAbMAAELGAACAgwAAQEGAACbsAAELCAASAgwAAQEGAACLgBA0DAAgaAgAADQECAASDgBgwAAQsYAAICDAABAQaAgBswAAQsYAAICDAABAQYAAJuwAAQsIABICDAABAQYAAIuAEDQMACBoCAAANAQIABIOAGDAABCxgAAgIMAAEBBoCAGzAABCxgAAgIMAAEBBgAAm7AABCwgAEgIMAAEBBgAAi4AQNAwAIGgIAAA0BAgAEg4AYMAAELGAACAgwAAQEGgIAbMAAELGAACAgwAAQEGAACbsAAELCAASAgwAAQEGAACLgBA0DAAgaAgAADQECAASDgBgwAAQsYAAICDAABAQaAgBswAAQsYAAICDAABAQYAAJuwAAQsIABICDAABAQYAAIuAEDQMACBoCAAANAQIABIOAGDAABCxgAAgIMAAEBBoCAGzAABCxgAAgIMAAEBBgAAm7AABCwgAEgIMAAEBBgAAi4AQNAwAIGgIAAA0BAgAEg4AYMAAELGAACAgwAAQEGgIAbMAAELGAACAgwAAQEGAACbsAAELCAASAgwAAQEGAACLgBA0DAAgaAgAADQECAASDgBgwAAQsYAAICDAABAQaAgBswAAQsYAAICDAABAQYAAJuwAAQsIABICDAABAQYAAIuAEDQMACBoCAAANAQIABIOAGDAABCxgAAgIMAAEBBoCAGzAABCxgAAgIMAAEBBgAAm7AABCwgAEgIMAAEBBgAAi4AQNAwAIGgIAAA0BAgAEg4AYMAAELGAACAgwAAQEGgIAbMAAELGAACAgwAAQEGAACbsAAELCAASAgwAAQEGAACLgBA0DAAgaAgAADQECAASDgBgwAAQsYAAICDAABAQaAgBswAAQsYAAICDAABAQYAAJuwAAQsIABICDAABAQYAAIuAEDQMACBoCAAANAQIABIOAGDAABCxgAAgIMAAEBBoCAGzAABCxgAAgIMAAEBBgAAm7AABCwgAEgIMAAEBBgAAi4AQNAwAIGgIAAA0BAgAEg4AYMAAELGAACAgwAAQEGgIAbMAAELGAACAgwAAQEGAACbsAAELCAASAgwAAQEGAACLgBA0DAAgaAgAADQECAASDgBgwAAQsYAAICDAABAQaAgBswAAQsYAAICDAABAQYAAJuwAAQsIABICDAABAQYAAIuAEDQMACBoCAAANAQIABIOAGDAABCxgAAgIMAAEBBoCAGzAABCxgAAgIMAAEBBgAAm7AABCwgAEgIMAAEBBgAAi4AQNAwAIGgIAAA0BAgAEg4AYMAAELGAACAgwAAQEGgIAbMAAELGAAEGAA+AcLGAACbsAAELCAASAgwAAQEGAACLgBA0DAAgaAgAADQECAASDgBgwAAQsYAAICDAABAQaAgBswAAQsYAAICDAACDAA/IMbMAAE/AUNAAEBBoCAAANAwA0YAAIWMAAEBBgAAgIMAAE3YAAIWMAAEBBgAAgIMAAE3IABIGABA0BAgAEgIMAAEHADBoCABQwAAQEGgIAAA0DADRgAAhYwAAQEGAACAgwAATdgAAhYwAAQEGAACAgwAATcgAEgYAEDQECAASAgwAAQcAMGgIAFDAABAQaAgAADQMANGAACFjAABAQYAAICDAABN2AACFjAABAQYAAICDAABNyAASBgAQNAQIABICDAABBwAwaAgAUMAAEBBoCAAAPA8r0bDT0FBuZCr2AAAAAASUVORK5CYII=\")\nout = Path(sys.argv[-1])\nout.mkdir(parents=True, exist_ok=True)\n(out / \"house.blend\").write_bytes(b\"FAKEBLEND\")\n(out / \"tour.mp4\").write_bytes(b\"\\x00\\x00\\x00\\x18ftypisom\" + b\"\\x00\" * 102400)\nframes = out / \"frames\"\nframes.mkdir(exist_ok=True)\nfor index in range(1, 577):\n    (frames / f\"frame_{index:04d}.png\").write_bytes(PNG)\n(out / \"render_log.txt\").write_text(json.dumps(sys.argv), encoding=\"utf-8\")\nprint(\"fake blender ok\")\n"
+      },
+      "expected_exit": "zero",
+      "files_contain": {
+        "out/report.md": [
+          "Source inventory",
+          "Assumptions",
+          "Observed vs inferred",
+          "Tool invocation",
+          "Outputs",
+          "Unknowns"
+        ]
+      },
+      "json_checks": {
+        "out/manifest.json": {
+          "photos": "list"
+        }
+      }
+    }
+  ]
+}

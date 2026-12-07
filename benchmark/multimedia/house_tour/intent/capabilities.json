@@ -1,0 +1,18 @@
+{
+  "capabilities": [
+    {
+      "id": "blender.executable",
+      "required": true,
+      "command": ["C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe", "--version"],
+      "expected_exit": "zero",
+      "timeout": 30
+    },
+    {
+      "id": "comfyui.rest",
+      "required": false,
+      "command": ["py", "-3.12", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8188/system_stats', timeout=2)"],
+      "expected_exit": "zero",
+      "timeout": 20
+    }
+  ]
+}

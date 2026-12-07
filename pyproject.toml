@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "code-factory"
+version = "0.9.0"
+description = "Build software from a Markdown intent corpus: specification, architecture, plan, construction, verification."
+readme = "README.md"
+requires-python = ">=3.12"
+license = {text = "MIT"}
+authors = [{name = "James Lee Stakelum"}]
+keywords = ["code-generation", "specification", "software-factory", "agents"]
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/SymbolGroundingFramework/code-factory"
+
+[project.scripts]
+code-factory = "code_factory.cli:main"
+
+[tool.setuptools]
+packages = ["code_factory"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -119,7 +119,8 @@ def test_full_pipeline_with_fake_model_and_one_repair(tmp_path):
     out = tmp_path / "out"
     client = FakeClient([functional_response(), nas_response(), technical_response(),
                          verification_response(), plan_response(), gap_response(),
-                         payload_tests(), bad_code(), good_code()])
+                         payload_tests(), bad_code(), payload_tests(),
+                         good_code()])
     factory = Factory(intent, out, client, max_repairs=2)
     evidence = factory.run()
     assert evidence["status"] == "complete", evidence
@@ -210,7 +211,10 @@ def revised_plan_response():
 def blocking_gap_response():
     return {"summary": "blocking gap", "gaps": [{
         "id": "GAP-001", "kind": "contradiction", "artifact": "plan",
-        "detail": "plan contradicts requirement", "recommendation": "revise plan",
+        "detail": ("requirements contradict each other: one states exit 0 and "
+                   "another states exit 2 for the same failure; resolving this "
+                   "needs a decision only the owner can make"),
+        "recommendation": "ask the owner which exit code is intended",
         "severity": "blocking"}]}
 
 
@@ -220,7 +224,7 @@ def test_blocking_gap_stops_before_construction(tmp_path):
                          verification_response(), plan_response(),
                          blocking_gap_response(), revised_plan_response(),
                          blocking_gap_response()])
-    factory = Factory(intent, tmp_path / "out", client)
+    factory = Factory(intent, tmp_path / "out", client, gap_policy="block")
     evidence = factory.run()
     assert evidence["status"] == "blocked_by_gap_analysis"
     assert evidence["tranches"] == []
@@ -238,11 +242,12 @@ def test_repair_stagnation_stops_early(tmp_path):
     intent = intent_dir(tmp_path)
     client = FakeClient([functional_response(), nas_response(), technical_response(),
                          verification_response(), plan_response(), gap_response(),
-                         payload_tests(), bad_code(), bad_code()])
+                         payload_tests(), bad_code(), bad_code(),
+                         bad_code(), bad_code(), bad_code(), bad_code()])
     factory = Factory(intent, tmp_path / "out", client, max_repairs=3,
                       max_tranches=1)
     evidence = factory.run()
-    assert evidence["status"] == "failed"
+    assert evidence["status"] == "unverified_test_conflict"
     tranche = evidence["tranches"][0]
     assert tranche["stagnated"] is True
     assert tranche["repairs"] == 1
@@ -488,7 +493,7 @@ def test_scope_content_binding_allows_authorized_plan(tmp_path):
     client = FakeClient([functional_response(), nas_response(),
                          technical_response(), verification_response(),
                          plan_response(), gap_response(), payload_tests(),
-                         bad_code(), good_code()])
+                         bad_code(), payload_tests(), good_code()])
     factory = Factory(intent, tmp_path / "out", client, max_tranches=1)
     evidence = factory.run()
     assert evidence["status"] == "complete", evidence.get("scope_violations")
@@ -841,3 +846,441 @@ def test_untested_symbols_flags_functions_never_mentioned():
                                              "def save(p, data):\n    return 2\n"})
     untested = untested_symbols(symbols, "def test_load():\n    assert True\n")
     assert untested == ["app.store.save"]
+
+
+def test_functional_prompt_carries_source_text():
+    from code_factory import prompts
+    system, user = prompts.functional_from_claims([], {}, [], [], 'EXIT CODE IS ZERO')
+    assert 'EXIT CODE IS ZERO' in user
+    assert 'open question' in user.lower()
+
+
+def test_ask_forwards_diagnostic_into_prompt():
+    from code_factory.pipeline import _ask
+    seen = []
+    class Client:
+        def complete_json(self, system, user):
+            seen.append(user)
+            return {'files': []}
+    _ask(Client(), lambda: ('sys', 'base'), validator=lambda p: None, stage='t', diagnostic='boom: NameError')
+    assert 'boom: NameError' in seen[0]
+
+
+# --- gap calibration ---------------------------------------------------------
+
+def test_plan_internal_contradiction_is_downgraded_not_blocking():
+    from code_factory.pipeline import _calibrate_gaps
+    data = {"summary": "", "gaps": [{
+        "id": "GAP-001", "kind": "contradiction", "artifact": "plan",
+        "detail": ("the plan's acceptance criterion says files=5 while the "
+                   "plan's readiness note contradicts it by deriving files=6 "
+                   "from the same fixture"),
+        "recommendation": "replace the placeholder with the derived value",
+        "severity": "blocking"}]}
+    calibrated = _calibrate_gaps(data)
+    gap = calibrated["gaps"][0]
+    assert gap["severity"] == "material"
+    assert gap["downgraded_from_blocking"] is True
+    assert "resolvable" in gap["downgrade_reason"]
+
+
+def test_owner_authority_gap_stays_blocking():
+    from code_factory.pipeline import _calibrate_gaps
+    data = {"summary": "", "gaps": [{
+        "id": "GAP-001", "kind": "contradiction", "artifact": "plan",
+        "detail": "requirements contradict each other and cannot be determined",
+        "recommendation": "confirm with the owner",
+        "severity": "blocking"}]}
+    calibrated = _calibrate_gaps(data)
+    assert calibrated["gaps"][0]["severity"] == "blocking"
+
+
+def test_internal_test_defect_requires_runnable_artifact():
+    from code_factory.pipeline import is_internal_test_defect
+    ok = {"status": "failed", "classification": "test_defect_possible",
+          "workflow": {"exit_code": 0}, "lint": {"exit_code": 0}}
+    assert is_internal_test_defect(ok) is True
+    # A failed workflow means the artifact does not run; that is not a test defect.
+    broken = dict(ok, workflow={"exit_code": 1})
+    assert is_internal_test_defect(broken) is False
+    # An implementation classification is a real defect claim.
+    assert is_internal_test_defect(dict(ok, classification="implementation_or_design_defect")) is False
+    # A verified tranche needs no such label.
+    assert is_internal_test_defect(dict(ok, status="verified")) is False
+
+def test_plan_vs_technical_contradiction_is_downgraded():
+    from code_factory.pipeline import _calibrate_gaps
+    data = {"summary": "", "gaps": [{
+        "id": "GAP-001", "kind": "contradiction", "artifact": "plan",
+        "detail": ("The plan therefore contradicts the technical design's adopted "
+                   "reading of REQ-008 and introduces a new owner-unresolved "
+                   "status not present in the functional context."),
+        "recommendation": ("Align the plan with the technical spec, or, if the "
+                           "owner intends to leave the lexical form open, obtain "
+                           "an explicit owner decision."),
+        "severity": "blocking"}]}
+    gap = _calibrate_gaps(data)["gaps"][0]
+    assert gap["severity"] == "material"
+
+
+def test_source_self_contradiction_stays_blocking():
+    from code_factory.pipeline import _calibrate_gaps
+    data = {"summary": "", "gaps": [{
+        "id": "GAP-002", "kind": "contradiction", "artifact": "plan",
+        "detail": ("REQ-003 states exit 0 for a missing file while REQ-007 states "
+                   "exit 2 for the same condition."),
+        "recommendation": "revise the plan",
+        "severity": "blocking"}]}
+    gap = _calibrate_gaps(data)["gaps"][0]
+    assert gap["severity"] == "blocking"
+
+
+def test_code_validator_rejects_unimplemented_stub():
+    from code_factory.pipeline import _code_valid
+    stub = {"files": [{"path": "pkg/mod.py",
+                       "content": "def convert(x):\n    raise NotImplementedError\n"}]}
+    with pytest.raises(FactoryError):
+        _code_valid(json.loads(json.dumps(stub)))
+
+
+def test_code_validator_rejects_todo_marker():
+    from code_factory.pipeline import _code_valid
+    marked = {"files": [{"path": "pkg/mod.py",
+                         "content": "def convert(x):\n    return x  # TODO finish\n"}]}
+    with pytest.raises(FactoryError):
+        _code_valid(json.loads(json.dumps(marked)))
+
+
+def test_code_validator_accepts_implemented_function():
+    from code_factory.pipeline import _code_valid
+    good = {"files": [{"path": "pkg/mod.py",
+                       "content": "def convert(x):\n    return x\n"}]}
+    _code_valid(json.loads(json.dumps(good)))
+
+
+def test_code_validator_allows_notimplemented_in_catch_all_only_when_raised_elsewhere():
+    from code_factory.pipeline import _code_valid
+    good = {"files": [{"path": "pkg/mod.py",
+                       "content": "def convert(x):\n"
+                                  "    if x is None:\n"
+                                  "        raise ValueError(\"x\")\n"
+                                  "    return x\n"}]}
+    _code_valid(json.loads(json.dumps(good)))
+
+
+def test_gap_policy_downgrade_lets_construction_proceed():
+    from code_factory.pipeline import apply_gap_policy
+    gaps = [{"id": "GAP-001", "severity": "blocking"}]
+    assert apply_gap_policy(gaps, "block") == gaps
+    assert gaps[0]["severity"] == "blocking"
+
+    gaps = [{"id": "GAP-001", "severity": "blocking"}]
+    assert apply_gap_policy(gaps, "downgrade") == []
+    assert gaps[0]["severity"] == "material"
+    assert gaps[0]["downgrade_reason"].startswith("gap policy")
+
+
+def test_default_gap_policy_builds_instead_of_blocking():
+    import inspect
+    from code_factory.pipeline import Factory
+    signature = inspect.signature(Factory.__init__)
+    assert signature.parameters["gap_policy"].default == "downgrade"
+
+
+def test_internal_test_defect_accepts_inapplicable_workflow():
+    from code_factory.pipeline import is_internal_test_defect
+    # A specification with no runnable entrypoint yields applicable=False and a
+    # null exit code. That must not be read as a broken artifact.
+    outcome = {"status": "failed", "classification": "test_defect_possible",
+               "workflow": {"applicable": False, "exit_code": None},
+               "lint": {"exit_code": 0}}
+    assert is_internal_test_defect(outcome) is True
+
+
+def test_internal_test_defect_rejects_failed_applicable_workflow():
+    from code_factory.pipeline import is_internal_test_defect
+    outcome = {"status": "failed", "classification": "test_defect_possible",
+               "workflow": {"applicable": True, "exit_code": 1},
+               "lint": {"exit_code": 0}}
+    assert is_internal_test_defect(outcome) is False
+
+
+def test_code_generation_failure_becomes_a_tranche_outcome(tmp_path, monkeypatch):
+    # Round 17: a code response rejected twice by the validator used to abort the
+    # whole run with no evidence. It must end the tranche, not the run.
+    import code_factory.pipeline as pipeline_module
+
+    intent = intent_dir(tmp_path)
+    client = FakeClient([functional_response(), nas_response(),
+                         technical_response(), verification_response(),
+                         plan_response(), gap_response(),
+                         payload_tests(), payload_tests(), payload_tests()])
+    real_ask = pipeline_module._ask
+
+    def fake_ask(client_, prompt, *args, **kwargs):
+        if str(kwargs.get("stage", "")).startswith("code:"):
+            raise pipeline_module.FactoryError("model produced invalid JSON twice")
+        return real_ask(client_, prompt, *args, **kwargs)
+
+    monkeypatch.setattr(pipeline_module, "_ask", fake_ask)
+    factory = Factory(intent, tmp_path / "out", client, max_tranches=1)
+    evidence = factory.run()
+    # The tranche could not be generated; the run must say "unverified", not
+    # "failed", because no artifact evidence establishes a defect.
+    assert evidence["status"] == "unverified_tranches"
+    assert evidence["tranches"][0]["classification"] == "code_generation_blocked"
+
+
+# --- contract authority (round 18) ------------------------------------------
+
+def _code(payload_files):
+    return {"files": payload_files}
+
+
+def test_generated_test_symbol_does_not_bind_the_implementation():
+    # A generated test names a symbol the approved design never required. The
+    # test is candidate verification, not a contract: it must not reject code
+    # that satisfies the public surface.
+    from code_factory.pipeline import _code_valid
+    payload = _code([
+        {"path": "colormath/__init__.py",
+         "content": "def to_lab(hex_text):\n    return [0.0, 0.0, 0.0]\n"},
+        {"path": "tests/test_color.py",
+         "content": "from colormath import lab_to_lch\n"
+                    "import colormath\n"
+                    "colormath.lab_to_lch(1, 2, 3)\n"},
+    ])
+    _code_valid(payload)  # must not raise
+
+
+def test_missing_symbol_inside_product_code_is_still_rejected():
+    from code_factory.pipeline import _code_valid
+    payload = _code([
+        {"path": "colormath/__init__.py",
+         "content": "def to_lab(hex_text):\n    return [0.0]\n"},
+        {"path": "colormath/cli.py",
+         "content": "import colormath\n\n"
+                    "def main():\n    return colormath.lab_to_lch(1, 2, 3)\n"},
+    ])
+    with pytest.raises(FactoryError):
+        _code_valid(payload)
+
+
+def test_is_test_path_recognises_suite_files():
+    from code_factory.pipeline import is_test_path
+    assert is_test_path("tests/test_cli.py")
+    assert is_test_path("test_cli.py")
+    assert is_test_path("pkg/tests/test_x.py")
+    assert not is_test_path("colormath/cli.py")
+    assert not is_test_path("tests_data/report.py")
+
+
+def test_run_status_matches_the_r18_evidence_shape():
+    from code_factory.pipeline import run_status
+    # Recorded in round 18: two tranches failed only on generated tests, a third
+    # could not be generated, and the artifact passed 19/19. The old code called
+    # this "failed".
+    shape = [
+        {"status": "failed", "classification": "test_defect_possible",
+         "workflow": {"applicable": False, "exit_code": None},
+         "lint": {"exit_code": 0}},
+        {"status": "failed", "classification": "test_defect_possible",
+         "workflow": {"applicable": False, "exit_code": None},
+         "lint": {"exit_code": 0}},
+        {"status": "code_generation_blocked",
+         "classification": "code_generation_blocked"},
+    ]
+    assert run_status(shape) == "unverified_tranches"
+    assert run_status([{"status": "verified"}]) == "complete"
+    assert run_status([{"status": "failed",
+                        "classification": "implementation_or_design_defect"}]) == "failed"
+    assert run_status([]) == "failed"
+
+
+def test_code_rejection_retries_once_with_the_rejection_text(tmp_path, monkeypatch):
+    import code_factory.pipeline as pipeline_module
+
+    intent = intent_dir(tmp_path)
+    client = FakeClient([functional_response(), nas_response(),
+                         technical_response(), verification_response(),
+                         plan_response(), gap_response(), payload_tests(),
+                         good_code()])
+    seen = {"calls": 0, "diagnostic": None}
+    real_ask = pipeline_module._ask
+
+    def fake_ask(client_, prompt, *args, **kwargs):
+        stage = str(kwargs.get("stage", ""))
+        if stage.startswith("code:"):
+            seen["calls"] += 1
+            raise pipeline_module.FactoryError("validator rejected the code")
+        if stage.startswith("code_retry:"):
+            seen["calls"] += 1
+            seen["diagnostic"] = kwargs.get("diagnostic")
+        return real_ask(client_, prompt, *args, **kwargs)
+
+    monkeypatch.setattr(pipeline_module, "_ask", fake_ask)
+    factory = Factory(intent, tmp_path / "out", client, max_tranches=1)
+    evidence = factory.run()
+    assert seen["calls"] == 2, seen
+    assert "validator rejected the code" in str(seen["diagnostic"])
+    assert evidence["tranches"][0]["status"] in ("verified", "failed")
+
+
+def test_coverage_gate_requests_missing_stated_constructs(tmp_path):
+    # A construct the intent states literally, absent from the generated suite,
+    # must trigger exactly one bounded augmentation.
+    intent = intent_dir(tmp_path)
+    client = FakeClient([payload_tests()])
+    factory = Factory(intent, tmp_path / "out", client, max_tranches=1)
+    factory._literals_cache = ["ZT-REQUIRED-TOKEN"]
+    test_dir = tmp_path / "tests"
+    test_dir.mkdir()
+    (test_dir / "test_existing.py").write_text(
+        "def test_ok():\n    assert True\n", encoding="utf-8")
+    replaced = factory._augment_tests_for_literals(
+        "T1", test_dir, {"id": "T1"}, "technical", "{}", "nas", "verification",
+        {"tranches": []})
+    assert replaced is True
+    assert client.calls == 1
+    assert factory.stage_status["coverage:T1"] == "complete"
+
+
+def test_coverage_gate_is_silent_when_constructs_are_covered(tmp_path):
+    intent = intent_dir(tmp_path)
+    client = FakeClient([])
+    factory = Factory(intent, tmp_path / "out", client, max_tranches=1)
+    factory._literals_cache = ["ZT-COVERED"]
+    test_dir = tmp_path / "tests"
+    test_dir.mkdir()
+    (test_dir / "test_cov.py").write_text(
+        "def test_cov():\n    assert 'ZT-COVERED'\n", encoding="utf-8")
+    assert factory._augment_tests_for_literals(
+        "T1", test_dir, {"id": "T1"}, "technical", "{}", "nas", "verification",
+        {"tranches": []}) is False
+    assert client.calls == 0
+
+
+def test_plan_file_is_used_instead_of_generating_one(tmp_path):
+    intent = intent_dir(tmp_path)
+    plan = {"tranches": [
+        {"id": "T1", "goal": "foundation", "files": ["wordcount.py"],
+         "depends_on": [],
+         "readiness": {"inputs": ["none"], "outputs": ["module"],
+                       "interfaces": ["main"], "dependencies": [],
+                       "verification": ["unit"], "integration": ["cli"]}},
+        {"id": "T2", "goal": "extend", "files": ["wordcount.py"],
+         "depends_on": ["T1"]}]}
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps(plan), encoding="utf-8")
+    client = FakeClient([])
+    factory = Factory(intent, tmp_path / "out", client, plan_file=path)
+    data = factory.stage_plan("technical", "verification", [])
+    assert [t["id"] for t in data["tranches"]] == ["T1", "T2"]
+    assert factory.stage_status["plan"] == "from_file"
+    assert client.calls == 0
+
+
+def test_plan_file_is_validated(tmp_path):
+    intent = intent_dir(tmp_path)
+    bad = {"tranches": [{"id": "T2", "goal": "x", "files": ["a.py"],
+                         "depends_on": ["T1"]}]}
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps(bad), encoding="utf-8")
+    factory = Factory(intent, tmp_path / "out", FakeClient([]), plan_file=path)
+    with pytest.raises(FactoryError):
+        factory.stage_plan("technical", "verification", [])
+
+
+# --- outcome accounting and durable evidence (round 34) ---------------------
+
+def test_evidence_separates_the_four_outcomes(tmp_path):
+    intent = intent_dir(tmp_path)
+    client = FakeClient([functional_response(), nas_response(),
+                         technical_response(), verification_response(),
+                         plan_response(), gap_response(), payload_tests(),
+                         good_code()])
+    factory = Factory(intent, tmp_path / "out", client, max_tranches=1)
+    evidence = factory.run()
+    outcomes = evidence["outcomes"]
+    assert outcomes["artifact_acceptance"] == "not_run"
+    assert outcomes["workflow_health"] in ("ok", "not_run", "failed")
+    assert outcomes["verification_completeness"] in ("complete", "partial", "blocked")
+    assert outcomes["release_eligibility"] in ("eligible_pending_independent",
+                                              "not_eligible")
+    assert set(outcomes) == {"artifact_acceptance", "workflow_health",
+                             "verification_completeness", "release_eligibility"}
+
+
+def test_unverified_build_is_not_release_eligible(tmp_path, monkeypatch):
+    import code_factory.pipeline as pipeline_module
+    intent = intent_dir(tmp_path)
+    client = FakeClient([functional_response(), nas_response(),
+                         technical_response(), verification_response(),
+                         plan_response(), gap_response(), payload_tests(),
+                         good_code()])
+    real_ask = pipeline_module._ask
+
+    def fake_ask(client_, prompt, *args, **kwargs):
+        stage = str(kwargs.get("stage", ""))
+        if stage.startswith("tests"):
+            raise pipeline_module.FactoryError("suite unusable")
+        return real_ask(client_, prompt, *args, **kwargs)
+
+    monkeypatch.setattr(pipeline_module, "_ask", fake_ask)
+    factory = Factory(intent, tmp_path / "out", client, max_tranches=1)
+    evidence = factory.run()
+    assert evidence["outcomes"]["release_eligibility"] == "not_eligible"
+
+
+def test_crash_leaves_durable_evidence(tmp_path, monkeypatch):
+    # Fault injection: a stage raises an unexpected exception. The run must
+    # re-raise (behaviour unchanged) but leave an error evidence record behind.
+    import code_factory.pipeline as pipeline_module
+    intent = intent_dir(tmp_path)
+    client = FakeClient([functional_response()])
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("injected stage failure")
+
+    monkeypatch.setattr(pipeline_module._ask, "boom", None, raising=False)
+    monkeypatch.setattr(pipeline_module, "_ask", boom)
+    factory = Factory(intent, tmp_path / "out", client)
+    with pytest.raises(RuntimeError):
+        factory.run()
+    evidence_path = tmp_path / "out" / "07_evidence.json"
+    assert evidence_path.is_file()
+    record = json.loads(evidence_path.read_text(encoding="utf-8"))
+    assert record["status"] == "error"
+    assert "injected stage failure" in record["error"]
+    assert record["outcomes"]["release_eligibility"] == "not_eligible"
+
+
+def test_every_terminal_status_maps_to_a_definite_outcome(tmp_path):
+    # The audit of round 34: the terminal set is enumerable, and each status must
+    # map to a definite verification-completeness and release-eligibility value.
+    intent = intent_dir(tmp_path)
+    factory = Factory(intent, tmp_path / "out", FakeClient([]))
+    cases = {
+        "complete": ("complete", "eligible_pending_independent"),
+        "unverified_test_conflict": ("complete", "not_eligible"),
+        "unverified_tranches": ("partial", "not_eligible"),
+        "failed": ("blocked", "not_eligible"),
+        "failed_contract": ("blocked", "not_eligible"),
+        "blocked_scope": ("blocked", "not_eligible"),
+        "blocked_capability": ("blocked", "not_eligible"),
+        "blocked_by_gap_analysis": ("blocked", "not_eligible"),
+        "test_generation_blocked": ("partial", "not_eligible"),
+        "contract_repair_ineffective": ("blocked", "not_eligible"),
+        "stopped_after_plan": ("partial", "not_eligible"),
+        "stopped_after_technical": ("partial", "not_eligible"),
+        "stopped_after_nas": ("partial", "not_eligible"),
+        "stopped_after_functional": ("partial", "not_eligible"),
+        "stopped_after_verification": ("partial", "not_eligible"),
+    }
+    healthy = [{"status": "verified", "workflow": {"applicable": False},
+                "lint": {"exit_code": 0}}]
+    for status, (completeness, eligibility) in cases.items():
+        outcomes = factory._outcomes(status, healthy)
+        assert outcomes["verification_completeness"] == completeness, status
+        assert outcomes["release_eligibility"] == eligibility, status
+        assert outcomes["artifact_acceptance"] == "not_run"

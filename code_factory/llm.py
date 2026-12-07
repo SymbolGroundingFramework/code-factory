@@ -50,6 +50,7 @@ class OpenRouterClient:
     def __init__(self, model: str = DEFAULT_MODEL, *, api_key_env: str = "OPENROUTER_API_KEY",
                  timeout: int = 240, max_tokens: int = 32768, temperature: float = 0.2,
                  retries: int = 2, reasoning: str = "disabled",
+                 reasoning_effort: str | None = None,
                  max_cost_usd: float = 5.0, on_attempt=None):
         self.model = model
         self.endpoint = ENDPOINT
@@ -59,6 +60,9 @@ class OpenRouterClient:
         self.temperature = temperature
         self.retries = retries
         self.reasoning = reasoning
+        # Resolved by code_factory.reasoning against the provider's advertised
+        # capabilities. None keeps the historical behaviour: reasoning disabled.
+        self.reasoning_effort = reasoning_effort
         self.max_cost_usd = float(max_cost_usd)
         self.on_attempt = on_attempt
         self.usage = Usage()
@@ -72,7 +76,9 @@ class OpenRouterClient:
             "max_tokens": self.max_tokens,
             "response_format": {"type": "json_object"},
         }
-        if self.reasoning == "disabled":
+        if self.reasoning_effort:
+            body["reasoning"] = {"effort": self.reasoning_effort}
+        elif self.reasoning == "disabled":
             body["reasoning"] = {"enabled": False}
         return body
 
